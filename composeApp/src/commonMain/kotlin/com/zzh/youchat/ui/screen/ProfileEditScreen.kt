@@ -5,17 +5,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.zzh.youchat.platform.PlatformMediaController
 import com.zzh.youchat.state.YouChatUiState
 import com.zzh.youchat.ui.components.AppIcons
+import com.zzh.youchat.ui.components.AvatarCircle
+import com.zzh.youchat.ui.components.AvatarCropDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileEditScreen(
     state: YouChatUiState,
+    mediaController: PlatformMediaController,
     onBack: () -> Unit,
+    onUploadAvatar: (ByteArray) -> Unit,
     onSaveProfile: (nickName: String, introduction: String, gender: String, privacyLevel: String) -> Unit,
     onChangePassword: (oldPassword: String, newPassword: String) -> Unit
 ) {
@@ -27,6 +33,7 @@ fun ProfileEditScreen(
 
     var oldPassword by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
+    var cropSourceBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     Scaffold(
         topBar = {
@@ -49,6 +56,31 @@ fun ProfileEditScreen(
                 .imePadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                AvatarCircle(
+                    name = user?.displayName ?: state.session?.nickname ?: "我",
+                    size = 68.dp,
+                    avatarUrl = user?.avatarUrl
+                )
+                OutlinedButton(
+                    enabled = !state.uploadingMedia,
+                    onClick = {
+                        mediaController.pickImage { media ->
+                            if (media != null) cropSourceBytes = media.bytes
+                        }
+                    }
+                ) {
+                    Icon(AppIcons.Crop, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (state.uploadingMedia) "上传中..." else "更换头像")
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             Text("基础信息", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = nickName,
@@ -110,5 +142,17 @@ fun ProfileEditScreen(
                 Text("更新密码")
             }
         }
+    }
+
+    cropSourceBytes?.let { bytes ->
+        AvatarCropDialog(
+            imageBytes = bytes,
+            title = "裁剪个人头像",
+            onDismiss = { cropSourceBytes = null },
+            onConfirm = { cropped ->
+                cropSourceBytes = null
+                onUploadAvatar(cropped)
+            }
+        )
     }
 }

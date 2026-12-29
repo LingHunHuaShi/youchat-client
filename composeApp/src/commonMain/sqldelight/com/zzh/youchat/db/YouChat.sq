@@ -1,0 +1,261 @@
+CREATE TABLE IF NOT EXISTS local_conversation (
+    owner_uid TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    peer_uid TEXT,
+    group_id TEXT,
+    title TEXT NOT NULL,
+    avatar_url TEXT,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    pinned_at INTEGER NOT NULL DEFAULT 0,
+    unread_count INTEGER NOT NULL DEFAULT 0,
+    mention_count INTEGER NOT NULL DEFAULT 0,
+    last_read_seq INTEGER NOT NULL DEFAULT 0,
+    peer_last_read_seq INTEGER NOT NULL DEFAULT 0,
+    last_seq INTEGER NOT NULL DEFAULT 0,
+    last_message_preview TEXT NOT NULL DEFAULT '',
+    last_message_time INTEGER NOT NULL DEFAULT 0,
+    draft TEXT NOT NULL DEFAULT '',
+    dissolved INTEGER NOT NULL DEFAULT 0,
+    raw_json TEXT NOT NULL,
+    PRIMARY KEY (owner_uid, conversation_id)
+);
+
+CREATE TABLE IF NOT EXISTS local_contact (
+    owner_uid TEXT NOT NULL,
+    contact_id TEXT NOT NULL,
+    remark TEXT NOT NULL DEFAULT '',
+    group_name TEXT NOT NULL DEFAULT '',
+    raw_json TEXT NOT NULL,
+    PRIMARY KEY (owner_uid, contact_id)
+);
+
+CREATE TABLE IF NOT EXISTS local_group (
+    owner_uid TEXT NOT NULL,
+    gid TEXT NOT NULL,
+    group_name TEXT NOT NULL,
+    avatar_url TEXT,
+    raw_json TEXT NOT NULL,
+    PRIMARY KEY (owner_uid, gid)
+);
+
+CREATE TABLE IF NOT EXISTS local_message (
+    owner_uid TEXT NOT NULL,
+    msg_key TEXT NOT NULL,
+    msg_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 0,
+    client_msg_id TEXT NOT NULL DEFAULT '',
+    sender_uid TEXT NOT NULL,
+    msg_type TEXT NOT NULL,
+    content TEXT NOT NULL,
+    search_text TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    local_status TEXT NOT NULL DEFAULT 'SENT',
+    recalled INTEGER NOT NULL DEFAULT 0,
+    is_deleted_local INTEGER NOT NULL DEFAULT 0,
+    raw_json TEXT NOT NULL,
+    PRIMARY KEY (owner_uid, msg_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_local_msg_conv_page
+ON local_message(owner_uid, conversation_id, is_deleted_local, seq, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_local_msg_id
+ON local_message(owner_uid, msg_id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS local_message_fts USING fts4(
+    owner_uid TEXT NOT NULL,
+    msg_key TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    tokens TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS offline_outbox (
+    owner_uid TEXT NOT NULL,
+    client_msg_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    msg_type TEXT NOT NULL,
+    content TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    next_retry_at INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_uid, client_msg_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_outbox_pending
+ON offline_outbox(owner_uid, status, next_retry_at);
+
+-- Conversation queries
+upsertConversation:
+INSERT OR REPLACE INTO local_conversation(
+    owner_uid, conversation_id, type, peer_uid, group_id, title, avatar_url,
+    pinned, pinned_at, unread_count, mention_count, last_read_seq, peer_last_read_seq,
+    last_seq, last_message_preview, last_message_time, draft, dissolved, raw_json
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?,
+    ?, ?, ?, ?, ?, ?,
+    ?, ?, ?, ?, ?, ?
+);
+
+selectConversations:
+SELECT * FROM local_conversation
+WHERE owner_uid = ?
+ORDER BY pinned DESC, pinned_at DESC, last_message_time DESC, conversation_id ASC;
+
+deleteConversation:
+DELETE FROM local_conversation WHERE owner_uid = ? AND conversation_id = ?;
+
+deleteAllConversationsForUser:
+DELETE FROM local_conversation WHERE owner_uid = ?;
+
+getDraft:
+SELECT draft FROM local_conversation WHERE owner_uid = ? AND conversation_id = ?;
+
+updateDraft:
+UPDATE local_conversation SET draft = ? WHERE owner_uid = ? AND conversation_id = ?;
+
+-- Contact queries
+upsertContact:
+INSERT OR REPLACE INTO local_contact(owner_uid, contact_id, remark, group_name, raw_json)
+VALUES (?, ?, ?, ?, ?);
+
+selectContacts:
+SELECT * FROM local_contact WHERE owner_uid = ?;
+
+deleteContactsForUser:
+DELETE FROM local_contact WHERE owner_uid = ?;
+
+-- Group queries
+upsertGroup:
+INSERT OR REPLACE INTO local_group(owner_uid, gid, group_name, avatar_url, raw_json)
+VALUES (?, ?, ?, ?, ?);
+
+selectGroups:
+SELECT * FROM local_group WHERE owner_uid = ?;
+
+deleteGroupsForUser:
+DELETE FROM local_group WHERE owner_uid = ?;
+
+-- Message queries
+selectMessageDeletedFlag:
+SELECT is_deleted_local FROM local_message WHERE owner_uid = ? AND msg_key = ?;
+
+upsertMessage:
+INSERT OR REPLACE INTO local_message(
+    owner_uid, msg_key, msg_id, conversation_id, seq, client_msg_id,
+    sender_uid, msg_type, content, search_text, created_at, local_status,
+    recalled, is_deleted_local, raw_json
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectLatestMessagesDesc:
+SELECT msg_key, raw_json, local_status FROM local_message
+WHERE owner_uid = ? AND conversation_id = ? AND is_deleted_local = 0
+ORDER BY (CASE WHEN seq > 0 THEN 0 ELSE 1 END) DESC,
+         (CASE WHEN seq > 0 THEN seq ELSE created_at END) DESC,
+         created_at DESC
+LIMIT ?;
+
+selectMessagesBeforeDesc:
+SELECT msg_key, raw_json, local_status FROM local_message
+WHERE owner_uid = ? AND conversation_id = ? AND is_deleted_local = 0
+  AND seq > 0 AND seq < ?
+ORDER BY seq DESC
+LIMIT ?;
+
+selectMaxSeq:
+SELECT COALESCE(MAX(seq), 0) FROM local_message WHERE owner_uid = ? AND conversation_id = ?;
+
+markMessageRecalled:
+UPDATE local_message
+SET recalled = 1, content = ?, search_text = '', raw_json = ?
+WHERE owner_uid = ? AND conversation_id = ? AND msg_id = ?;
+
+findMessageByMsgId:
+SELECT msg_key, raw_json FROM local_message WHERE owner_uid = ? AND conversation_id = ? AND msg_id = ? LIMIT 1;
+
+markMessageDeletedLocal:
+UPDATE local_message SET is_deleted_local = 1 WHERE owner_uid = ? AND msg_key = ?;
+
+deleteMessagesByConversation:
+DELETE FROM local_message WHERE owner_uid = ? AND conversation_id = ?;
+
+deleteMessagesForUser:
+DELETE FROM local_message WHERE owner_uid = ?;
+
+-- FTS4 queries
+deleteFtsForMessage:
+DELETE FROM local_message_fts WHERE owner_uid = ? AND msg_key = ?;
+
+insertFtsForMessage:
+INSERT INTO local_message_fts(owner_uid, msg_key, conversation_id, tokens) VALUES (?, ?, ?, ?);
+
+deleteFtsForConversation:
+DELETE FROM local_message_fts WHERE owner_uid = ? AND conversation_id = ?;
+
+deleteFtsForUser:
+DELETE FROM local_message_fts WHERE owner_uid = ?;
+
+searchFtsGlobal:
+SELECT m.msg_key, m.conversation_id, m.raw_json, m.local_status, COALESCE(c.title, m.conversation_id) AS conv_title
+FROM local_message_fts f
+JOIN local_message m ON m.owner_uid = f.owner_uid AND m.msg_key = f.msg_key
+LEFT JOIN local_conversation c ON c.owner_uid = m.owner_uid AND c.conversation_id = m.conversation_id
+WHERE f.owner_uid = ? AND f.tokens MATCH ? AND m.is_deleted_local = 0 AND m.recalled = 0
+ORDER BY m.created_at DESC
+LIMIT ?;
+
+searchFtsInConversation:
+SELECT m.msg_key, m.conversation_id, m.raw_json, m.local_status, COALESCE(c.title, m.conversation_id) AS conv_title
+FROM local_message_fts f
+JOIN local_message m ON m.owner_uid = f.owner_uid AND m.msg_key = f.msg_key
+LEFT JOIN local_conversation c ON c.owner_uid = m.owner_uid AND c.conversation_id = m.conversation_id
+WHERE f.owner_uid = ? AND f.conversation_id = ? AND f.tokens MATCH ? AND m.is_deleted_local = 0 AND m.recalled = 0
+ORDER BY m.created_at DESC
+LIMIT ?;
+
+searchLikeGlobal:
+SELECT m.msg_key, m.conversation_id, m.raw_json, m.local_status, COALESCE(c.title, m.conversation_id) AS conv_title
+FROM local_message m
+LEFT JOIN local_conversation c ON c.owner_uid = m.owner_uid AND c.conversation_id = m.conversation_id
+WHERE m.owner_uid = ? AND m.is_deleted_local = 0 AND m.recalled = 0 AND lower(m.search_text) LIKE '%' || lower(?) || '%'
+ORDER BY m.created_at DESC
+LIMIT ?;
+
+searchLikeInConversation:
+SELECT m.msg_key, m.conversation_id, m.raw_json, m.local_status, COALESCE(c.title, m.conversation_id) AS conv_title
+FROM local_message m
+LEFT JOIN local_conversation c ON c.owner_uid = m.owner_uid AND c.conversation_id = m.conversation_id
+WHERE m.owner_uid = ? AND m.conversation_id = ? AND m.is_deleted_local = 0 AND m.recalled = 0 AND lower(m.search_text) LIKE '%' || lower(?) || '%'
+ORDER BY m.created_at DESC
+LIMIT ?;
+
+-- Offline outbox queries
+enqueueOutbox:
+INSERT OR REPLACE INTO offline_outbox(
+    owner_uid, client_msg_id, conversation_id, msg_type, content,
+    payload_json, status, retry_count, next_retry_at, last_error, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectReadyOutbox:
+SELECT * FROM offline_outbox
+WHERE owner_uid = ? AND status IN ('PENDING', 'FAILED') AND next_retry_at <= ?
+ORDER BY created_at ASC
+LIMIT ?;
+
+selectAllOutbox:
+SELECT * FROM offline_outbox WHERE owner_uid = ? ORDER BY created_at ASC;
+
+updateOutboxStatus:
+UPDATE offline_outbox
+SET status = ?, retry_count = ?, next_retry_at = ?, last_error = ?
+WHERE owner_uid = ? AND client_msg_id = ?;
+
+deleteOutboxItem:
+DELETE FROM offline_outbox WHERE owner_uid = ? AND client_msg_id = ?;
+
+deleteOutboxForUser:
+DELETE FROM offline_outbox WHERE owner_uid = ?;

@@ -18,6 +18,11 @@ sealed interface Screen {
     data class ChatDetail(val conversationId: String) : Screen
     data object AddFriend : Screen
     data object FriendRequests : Screen
+    data object CreateGroup : Screen
+    data class GroupDetail(val gid: String) : Screen
+    data object GroupSearch : Screen
+    data object Blacklist : Screen
+    data class MergedForwardDetail(val backConversationId: String, val title: String, val itemsJson: String) : Screen
     data object ProfileEdit : Screen
     data object Settings : Screen
     data object NotificationSettings : Screen
@@ -34,14 +39,12 @@ fun YouChatApp() {
         mutableStateOf<Screen>(if (state.isLoggedIn) Screen.Main else Screen.Login)
     }
 
-    // Ensure session expiration always navigates back to Login
     LaunchedEffect(state.isLoggedIn) {
         if (!state.isLoggedIn && currentScreen !is Screen.Login && currentScreen !is Screen.Register) {
             currentScreen = Screen.Login
         }
     }
 
-    // Route notification taps (cold start, background resume, or switching active chat)
     LaunchedEffect(pendingTap, state.isLoggedIn) {
         val target = pendingTap ?: return@LaunchedEffect
         if (!state.isLoggedIn) return@LaunchedEffect
@@ -104,14 +107,25 @@ fun YouChatApp() {
                             appState.openConversation(cid)
                             currentScreen = Screen.ChatDetail(cid)
                         },
+                        onSearchMessages = { q -> appState.searchLocalMessages(q, conversationId = null) },
+                        onTogglePin = appState::togglePinConversation,
+                        onToggleMute = appState::toggleConversationMute,
+                        onClearHistory = appState::clearConversationHistory,
+                        onDeleteConversation = { cid -> appState.deleteConversation(cid, clearHistory = false) },
                         onStartChatWithFriend = { peerUid ->
                             appState.openDirectChat(peerUid) { cid ->
                                 currentScreen = Screen.ChatDetail(cid)
                             }
                         },
+                        onUpdateContactMeta = appState::updateContactMeta,
+                        onBlockUser = appState::blockUser,
                         onDeleteFriend = appState::deleteFriend,
                         onNavigateAddFriend = { currentScreen = Screen.AddFriend },
                         onNavigateFriendRequests = { currentScreen = Screen.FriendRequests },
+                        onNavigateCreateGroup = { currentScreen = Screen.CreateGroup },
+                        onNavigateGroupSearch = { currentScreen = Screen.GroupSearch },
+                        onNavigateGroupDetail = { gid -> currentScreen = Screen.GroupDetail(gid) },
+                        onNavigateBlacklist = { currentScreen = Screen.Blacklist },
                         onNavigateProfileEdit = { currentScreen = Screen.ProfileEdit },
                         onNavigateNotificationSettings = { currentScreen = Screen.NotificationSettings },
                         onNavigateSettings = { currentScreen = Screen.Settings },
@@ -130,11 +144,43 @@ fun YouChatApp() {
                             currentScreen = Screen.Main
                         },
                         onToggleMute = { appState.toggleConversationMute(screen.conversationId) },
-                        onDraftChanged = { text -> appState.saveDraft(screen.conversationId, text) },
-                        onSend = { content -> appState.sendMessage(screen.conversationId, content) },
+                        onOpenGroupDetail = { gid -> currentScreen = Screen.GroupDetail(gid) },
+                        onClearHistory = { appState.clearConversationHistory(screen.conversationId) },
+                        onSearchInChat = { q -> appState.searchLocalMessages(q, conversationId = screen.conversationId) },
+                        onLoadOlder = { appState.loadOlderMessages(screen.conversationId) },
+                        onDraftChanged = { text ->
+                            appState.saveDraft(screen.conversationId, text)
+                            if (text.isNotBlank()) appState.notifyTyping(screen.conversationId)
+                        },
+                        onSend = { content, mentions ->
+                            appState.sendMessage(screen.conversationId, content, mentionedUids = mentions)
+                        },
                         onRetry = { msg ->
                             appState.sendMessage(screen.conversationId, msg.content, retryClientMsgId = msg.clientMsgId)
-                        }
+                        },
+                        onPickImage = { appState.pickAndSendImage(screen.conversationId) },
+                        onPickVideo = { appState.pickAndSendVideo(screen.conversationId) },
+                        onPickFile = { appState.pickAndSendFile(screen.conversationId) },
+                        onStartVoice = appState::startVoiceRecording,
+                        onStopVoice = { appState.stopAndSendVoiceRecording(screen.conversationId) },
+                        onCancelVoice = appState::cancelVoiceRecording,
+                        onTogglePlayAudio = appState::togglePlayAudio,
+                        onOpenVideo = appState::openVideoMessage,
+                        onOpenFile = appState::openFileMessage,
+                        onSetReply = appState::setReplyingTo,
+                        onRecall = { msgId -> appState.recallMessage(screen.conversationId, msgId) },
+                        onDeleteLocal = { msg -> appState.deleteMessageLocal(screen.conversationId, msg) },
+                        onToggleSelect = appState::toggleMessageSelection,
+                        onClearSelection = appState::clearMessageSelection,
+                        onDeleteSelectedLocal = { appState.deleteSelectedMessagesLocal(screen.conversationId) },
+                        onForward = { mode, msgIds, targetIds, title ->
+                            appState.forwardMessages(mode, screen.conversationId, msgIds, targetIds, title)
+                        },
+                        onOpenMergedForward = { title, json ->
+                            currentScreen = Screen.MergedForwardDetail(screen.conversationId, title, json)
+                        },
+                        onLoadReaders = { seq -> appState.loadMessageReaders(screen.conversationId, seq) },
+                        onDismissReaders = appState::dismissMessageReaders
                     )
 
                     is Screen.AddFriend -> AddFriendScreen(
@@ -151,9 +197,79 @@ fun YouChatApp() {
                         onHandle = appState::handleApply
                     )
 
-                    is Screen.ProfileEdit -> ProfileEditScreen(
+                    is Screen.CreateGroup -> CreateGroupScreen(
                         state = state,
                         onBack = { currentScreen = Screen.Main },
+                        onCreate = { name, notice, approval, memberUids ->
+                            appState.createGroup(name, notice, approval, memberUids) { created ->
+                                val cid = created.conversationId.ifBlank { "group_${created.gid}" }
+                                appState.openConversation(cid)
+                                currentScreen = Screen.ChatDetail(cid)
+                            }
+                        }
+                    )
+
+                    is Screen.GroupDetail -> GroupDetailScreen(
+                        gid = screen.gid,
+                        state = state,
+                        mediaController = appState.mediaController,
+                        onBack = {
+                            val cid = "group_${screen.gid}"
+                            if (state.activeConversationId == cid) {
+                                currentScreen = Screen.ChatDetail(cid)
+                            } else {
+                                currentScreen = Screen.Main
+                            }
+                        },
+                        onRefresh = { appState.loadGroupDetail(screen.gid) },
+                        onUpdateGroup = { name, notice, approval -> appState.updateGroup(screen.gid, name, notice, approval) },
+                        onUploadAvatar = { bytes -> appState.uploadGroupAvatar(screen.gid, bytes) },
+                        onInviteMembers = { uids -> appState.inviteGroupMembers(screen.gid, uids) },
+                        onHandleRequest = { reqId, action -> appState.handleGroupRequest(screen.gid, reqId, action) },
+                        onKickMember = { target -> appState.kickGroupMember(screen.gid, target) },
+                        onUpdateRole = { target, role -> appState.updateGroupMemberRole(screen.gid, target, role) },
+                        onTransferOwner = { newOwner -> appState.transferGroupOwner(screen.gid, newOwner) },
+                        onUpdateMyNickname = { nick -> appState.updateMyGroupNickname(screen.gid, nick) },
+                        onClearHistory = { appState.clearConversationHistory("group_${screen.gid}") },
+                        onLeaveGroup = {
+                            appState.leaveGroup(screen.gid) {
+                                appState.closeConversation()
+                                currentScreen = Screen.Main
+                            }
+                        },
+                        onDissolveGroup = {
+                            appState.dissolveGroup(screen.gid) {
+                                appState.closeConversation()
+                                currentScreen = Screen.Main
+                            }
+                        }
+                    )
+
+                    is Screen.GroupSearch -> GroupSearchScreen(
+                        state = state,
+                        onBack = { currentScreen = Screen.Main },
+                        onSearch = appState::searchGroups,
+                        onJoinGroup = appState::requestJoinGroup
+                    )
+
+                    is Screen.Blacklist -> BlacklistScreen(
+                        state = state,
+                        onBack = { currentScreen = Screen.Main },
+                        onRefresh = appState::refreshBlacklist,
+                        onUnblock = appState::unblockUser
+                    )
+
+                    is Screen.MergedForwardDetail -> MergedForwardDetailScreen(
+                        title = screen.title,
+                        itemsJson = screen.itemsJson,
+                        onBack = { currentScreen = Screen.ChatDetail(screen.backConversationId) }
+                    )
+
+                    is Screen.ProfileEdit -> ProfileEditScreen(
+                        state = state,
+                        mediaController = appState.mediaController,
+                        onBack = { currentScreen = Screen.Main },
+                        onUploadAvatar = appState::uploadUserAvatar,
                         onSaveProfile = appState::updateProfile,
                         onChangePassword = { oldP, newP ->
                             appState.changePassword(oldP, newP) { currentScreen = Screen.Main }

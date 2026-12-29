@@ -2,6 +2,8 @@ package com.zzh.youchat.network
 
 import com.zzh.youchat.data.model.ChatMessageDto
 import com.zzh.youchat.data.model.ContactApplyDto
+import com.zzh.youchat.data.model.GroupJoinRequestDto
+import com.zzh.youchat.data.model.TypingEventDto
 import com.zzh.youchat.data.model.WsFrameDto
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
@@ -25,9 +27,22 @@ sealed class WsEvent {
     data object Connected : WsEvent()
     data class NewMessage(val message: ChatMessageDto) : WsEvent()
     data class MessageAck(val requestId: String?, val message: ChatMessageDto) : WsEvent()
+    data class MessageRecalled(
+        val conversationId: String,
+        val msgId: String,
+        val seq: Long,
+        val recalledByUid: String?,
+        val recalledAt: Long?,
+        val content: String
+    ) : WsEvent()
     data class ReadReceipt(val conversationId: String, val readerUid: String, val readSeq: Long) : WsEvent()
+    data class Typing(val event: TypingEventDto) : WsEvent()
     data class FriendRequest(val apply: ContactApplyDto) : WsEvent()
     data class FriendAccepted(val conversationId: String, val peerUid: String) : WsEvent()
+    data class GroupUpdated(val gid: String, val conversationId: String, val reason: String) : WsEvent()
+    data class GroupJoinRequest(val request: GroupJoinRequestDto) : WsEvent()
+    data class GroupMemberRemoved(val gid: String, val conversationId: String, val uid: String) : WsEvent()
+    data class GroupDismissed(val gid: String, val conversationId: String) : WsEvent()
     data class ErrorFrame(val requestId: String?, val message: String) : WsEvent()
 }
 
@@ -40,7 +55,7 @@ class YouChatWebSocketClient(
     private val _connectionState = MutableStateFlow(WsConnectionState.DISCONNECTED)
     val connectionState: StateFlow<WsConnectionState> = _connectionState.asStateFlow()
 
-    private val _events = MutableSharedFlow<WsEvent>(extraBufferCapacity = 64)
+    private val _events = MutableSharedFlow<WsEvent>(extraBufferCapacity = 128)
     val events: SharedFlow<WsEvent> = _events.asSharedFlow()
 
     private var connectionJob: Job? = null
@@ -125,7 +140,10 @@ class YouChatWebSocketClient(
         conversationId: String,
         clientMsgId: String,
         content: String,
-        msgType: String = "TEXT"
+        msgType: String = "TEXT",
+        mediaId: String? = null,
+        replyToMsgId: String? = null,
+        mentionedUids: List<String>? = null
     ): Boolean {
         val session = activeSession ?: return false
         val frame = WsFrameDto(
@@ -136,6 +154,11 @@ class YouChatWebSocketClient(
                 put("clientMsgId", clientMsgId)
                 put("content", content)
                 put("msgType", msgType)
+                if (!mediaId.isNullOrBlank()) put("mediaId", mediaId)
+                if (!replyToMsgId.isNullOrBlank()) put("replyToMsgId", replyToMsgId)
+                if (!mentionedUids.isNullOrEmpty()) {
+                    put("mentionedUids", buildJsonArray { mentionedUids.forEach { add(it) } })
+                }
             }
         )
         return runCatching {
@@ -158,6 +181,35 @@ class YouChatWebSocketClient(
         }
     }
 
+    suspend fun sendTyping(conversationId: String, typing: Boolean) {
+        val session = activeSession ?: return
+        val frame = WsFrameDto(
+            type = "TYPING",
+            payload = buildJsonObject {
+                put("conversationId", conversationId)
+                put("typing", typing)
+            }
+        )
+        runCatching {
+            session.send(Frame.Text(json.encodeToString(frame)))
+        }
+    }
+
+    suspend fun sendRecall(conversationId: String, msgId: String): Boolean {
+        val session = activeSession ?: return false
+        val frame = WsFrameDto(
+            type = "RECALL_MESSAGE",
+            payload = buildJsonObject {
+                put("conversationId", conversationId)
+                put("msgId", msgId)
+            }
+        )
+        return runCatching {
+            session.send(Frame.Text(json.encodeToString(frame)))
+            true
+        }.getOrDefault(false)
+    }
+
     private fun handleIncomingText(text: String) {
         val frame = runCatching { json.decodeFromString<WsFrameDto>(text) }.getOrNull() ?: return
         val payload = frame.payload
@@ -171,11 +223,24 @@ class YouChatWebSocketClient(
                 runCatching { json.decodeFromJsonElement<ChatMessageDto>(it) }
                     .getOrNull()?.let { msg -> _events.tryEmit(WsEvent.MessageAck(frame.requestId, msg)) }
             }
+            "MESSAGE_RECALLED" -> payload?.jsonObject?.let { obj ->
+                val cid = obj["conversationId"]?.jsonPrimitive?.contentOrNull ?: return
+                val msgId = obj["msgId"]?.jsonPrimitive?.contentOrNull ?: return
+                val seq = obj["seq"]?.jsonPrimitive?.longOrNull ?: 0L
+                val recalledBy = obj["recalledByUid"]?.jsonPrimitive?.contentOrNull
+                val recalledAt = obj["recalledAt"]?.jsonPrimitive?.longOrNull
+                val content = obj["content"]?.jsonPrimitive?.contentOrNull ?: "撤回了一条消息"
+                _events.tryEmit(WsEvent.MessageRecalled(cid, msgId, seq, recalledBy, recalledAt, content))
+            }
             "READ_RECEIPT" -> payload?.jsonObject?.let { obj ->
                 val cid = obj["conversationId"]?.jsonPrimitive?.contentOrNull ?: return
                 val reader = obj["readerUid"]?.jsonPrimitive?.contentOrNull ?: return
                 val seq = obj["readSeq"]?.jsonPrimitive?.longOrNull ?: 0L
                 _events.tryEmit(WsEvent.ReadReceipt(cid, reader, seq))
+            }
+            "TYPING" -> payload?.let {
+                runCatching { json.decodeFromJsonElement<TypingEventDto>(it) }
+                    .getOrNull()?.let { evt -> _events.tryEmit(WsEvent.Typing(evt)) }
             }
             "FRIEND_REQUEST" -> payload?.let {
                 runCatching { json.decodeFromJsonElement<ContactApplyDto>(it) }
@@ -185,6 +250,27 @@ class YouChatWebSocketClient(
                 val cid = obj["conversationId"]?.jsonPrimitive?.contentOrNull ?: return
                 val peerUid = obj["peerUid"]?.jsonPrimitive?.contentOrNull ?: return
                 _events.tryEmit(WsEvent.FriendAccepted(cid, peerUid))
+            }
+            "GROUP_UPDATED" -> payload?.jsonObject?.let { obj ->
+                val gid = obj["gid"]?.jsonPrimitive?.contentOrNull ?: return
+                val cid = obj["conversationId"]?.jsonPrimitive?.contentOrNull ?: "group_$gid"
+                val reason = obj["reason"]?.jsonPrimitive?.contentOrNull ?: ""
+                _events.tryEmit(WsEvent.GroupUpdated(gid, cid, reason))
+            }
+            "GROUP_JOIN_REQUEST" -> payload?.let {
+                runCatching { json.decodeFromJsonElement<GroupJoinRequestDto>(it) }
+                    .getOrNull()?.let { req -> _events.tryEmit(WsEvent.GroupJoinRequest(req)) }
+            }
+            "GROUP_MEMBER_REMOVED" -> payload?.jsonObject?.let { obj ->
+                val gid = obj["gid"]?.jsonPrimitive?.contentOrNull ?: return
+                val cid = obj["conversationId"]?.jsonPrimitive?.contentOrNull ?: "group_$gid"
+                val uid = obj["uid"]?.jsonPrimitive?.contentOrNull ?: ""
+                _events.tryEmit(WsEvent.GroupMemberRemoved(gid, cid, uid))
+            }
+            "GROUP_DISMISSED" -> payload?.jsonObject?.let { obj ->
+                val gid = obj["gid"]?.jsonPrimitive?.contentOrNull ?: return
+                val cid = obj["conversationId"]?.jsonPrimitive?.contentOrNull ?: "group_$gid"
+                _events.tryEmit(WsEvent.GroupDismissed(gid, cid))
             }
             "ERROR" -> {
                 val msg = payload?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull ?: "WebSocket error"

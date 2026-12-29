@@ -18,7 +18,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.ImageBitmap
 import com.zzh.youchat.data.model.CaptchaDto
+import com.zzh.youchat.network.RemoteImageCache
 import com.zzh.youchat.platform.decodeImageBitmap
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
@@ -68,10 +70,42 @@ fun CaptchaImageBox(
 }
 
 @Composable
+fun RemoteImage(
+    url: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    placeholder: @Composable () -> Unit = {}
+) {
+    val resolvedKey = url?.takeIf { it.isNotBlank() }?.let { RemoteImageCache.resolveUrl(it) }
+    var bitmap by remember(resolvedKey) {
+        mutableStateOf<ImageBitmap?>(resolvedKey?.let { RemoteImageCache.get(it) })
+    }
+
+    LaunchedEffect(resolvedKey) {
+        if (resolvedKey != null && bitmap == null) {
+            bitmap = RemoteImageCache.load(resolvedKey)
+        }
+    }
+
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap!!,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier
+        )
+    } else {
+        placeholder()
+    }
+}
+
+@Composable
 fun AvatarCircle(
     name: String,
     size: Dp = 48.dp,
-    online: Boolean? = null
+    online: Boolean? = null,
+    avatarUrl: String? = null
 ) {
     val initials = name.trim().take(1).uppercase().ifEmpty { "Y" }
     val palette = listOf(
@@ -81,19 +115,32 @@ fun AvatarCircle(
     val bgColor = palette[(name.hashCode().let { if (it < 0) -it else it }) % palette.size]
 
     Box(modifier = Modifier.size(size)) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(CircleShape)
-                .background(bgColor),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = initials,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = (size.value * 0.42f).sp
+        val initialsFallback: @Composable () -> Unit = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(bgColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = initials,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = (size.value * 0.42f).sp
+                )
+            }
+        }
+        if (!avatarUrl.isNullOrBlank()) {
+            RemoteImage(
+                url = avatarUrl,
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                placeholder = initialsFallback
             )
+        } else {
+            initialsFallback()
         }
         if (online != null) {
             Box(
@@ -154,4 +201,19 @@ fun formatTimestamp(epochMs: Long): String {
         val d = dt.dayOfMonth.toString().padStart(2, '0')
         "$mo-$d $hh:$mm"
     }.getOrDefault("")
+}
+
+fun formatFileSize(bytes: Long?): String {
+    val b = bytes ?: return ""
+    if (b < 1024L) return "${b} B"
+    val kb = b / 1024.0
+    if (kb < 1024.0) return "${((kb * 10).toInt() / 10.0)} KB"
+    val mb = kb / 1024.0
+    return "${((mb * 10).toInt() / 10.0)} MB"
+}
+
+fun formatDurationMs(durationMs: Long?): String {
+    val ms = (durationMs ?: 0L).coerceAtLeast(0L)
+    val secs = ((ms + 500L) / 1000L).coerceAtLeast(1L)
+    return if (secs < 60L) "${secs}\"" else "${secs / 60}'${(secs % 60).toString().padStart(2, '0')}\""
 }
