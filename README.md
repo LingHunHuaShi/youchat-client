@@ -60,3 +60,14 @@ iOS signed IPA (all 4 required to enable):
 - `IOS_TEAM_ID`
 - `IOS_EXPORT_METHOD` (optional, defaults to `ad-hoc`, e.g. `app-store-connect` / `development`)
 
+## Roadmap & Progress
+
+See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full prioritized IM roadmap (P0–P4) and current completion status:
+
+- **P0 (Security & Foundation)**: Done
+- **P1 (Core IM MVP)**: Core complete (remaining: CI icon optimization, pushing `youchat-server`, device E2E test)
+- **P2 (Rich IM Experience)**: Planned (group chat, media messages, recall/reply/forward, push notifications, SQLite)
+- **P3 (Production Scale & Sync)**: Planned (Redis Pub/Sub multi-instance, multi-device sync, email verify, observability, release hardening)
+- **P4 (Advanced)**: Planned (WebRTC calls, E2EE, desktop/web clients, reactions/AI bots)
+
+
