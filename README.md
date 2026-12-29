@@ -4,14 +4,29 @@ Cross-platform Android + iOS client for YouChat built with **Kotlin Multiplatfor
 
 ## Project Structure
 
-- `composeApp/src/commonMain` — shared data models, local cache, Ktor REST/WebSocket client, reactive app state, and Compose Multiplatform UI.
-- `composeApp/src/androidMain` — Android entry point (`MainActivity`), OkHttp engine, SharedPreferences store, Bitmap decoder.
-- `composeApp/src/iosMain` — iOS entry point (`MainViewController`), Darwin engine, NSUserDefaults store, Skia image decoder.
-- `iosApp/` — SwiftUI Xcode host app embedding the shared `ComposeApp` framework.
+- `composeApp/src/commonMain` — shared data models, local cache, Ktor REST/WebSocket client, reactive app state, notification abstraction (`platform/Notifications.kt`), and Compose Multiplatform UI (including `NotificationSettingsScreen`).
+- `composeApp/src/androidMain` — Android entry point (`MainActivity`), OkHttp engine, SharedPreferences store, Bitmap decoder, and Google FCM push integration (`platform/Notifications.android.kt`, `push/YouChatFirebaseMessagingService.kt`, notification channels & icon).
+- `composeApp/src/iosMain` — iOS entry point (`MainViewController`), Darwin engine, NSUserDefaults store, Skia image decoder, and Swift-bridged APNs manager (`platform/Notifications.ios.kt`).
+- `iosApp/` — SwiftUI Xcode host app embedding the shared `ComposeApp` framework, with `AppDelegate` implementing `UNUserNotificationCenterDelegate` + direct APNs registration (`iOSApp.swift`), `UIBackgroundModes: remote-notification` (`Info.plist`), and `aps-environment` (`iosApp.entitlements`).
 
 ## Default Server
 
 Points to the deployed Cloud Run backend by default (`https://youchat-im.cloud.run`; `https://youchat-server-821306830020.us-west2.run.app` also remains active). You can override it on the Login screen or inside Settings.
+
+## Push Notifications (Android FCM & iOS APNs)
+
+- **Client capabilities**:
+  - Real-time in-app notifications when WebSocket events arrive in the background or outside the active chat, plus offline push delivery via **Google FCM** (Android) and **direct Apple APNs** (iOS).
+  - Tap-to-open navigation for cold start, background resume, and switching between chats (`ChatDetail` / `FriendRequests`).
+  - Automatic permission prompt on login, device token registration/re-binding on login/refresh, unregister & badge reset on logout, and foreground read-receipt clearing.
+  - **Notification & Push Settings** screen (accessible from `Mine` and `Settings`): system permission state & shortcut, channel/token/server readiness status, cloud-synced switches (master enable, message preview, sound, friend request alerts), muted conversations list, and **Send Test Push**.
+  - Per-conversation mute toggle in `ChatDetailScreen` top bar with muted bell indicator and dimmed unread badge in `ChatListTab`.
+- **Android FCM setup**:
+  - `composeApp/google-services.json` is gitignored (never committed). The Google Services Gradle plugin is applied conditionally, so local builds without `google-services.json` still compile cleanly and gracefully degrade offline push.
+  - Firebase Android app `com.zzh.youchat` (`1:821306830020:android:56b4356130299eb43a6d91`) is registered on GCP project `calm-spanner-d61wv`, and CI injects `google-services.json` automatically via the `GOOGLE_SERVICES_JSON_BASE64` GitHub Secret.
+- **iOS direct APNs setup**:
+  - Unsigned CI builds pass `CODE_SIGN_ENTITLEMENTS=""` so unsigned IPAs compile without Apple credentials (in-app real-time notifications still work when sideloaded, while iOS requires signing for an APNs device token).
+  - For real APNs delivery on iOS devices, configure both (1) Apple signing secrets with Push Notifications capability enabled in GitHub Actions and (2) the server-side `APNS_*` `.p8` key environment variables on Cloud Run (see `youchat-server/README.md`).
 
 ## Build & Run
 
@@ -22,7 +37,7 @@ Points to the deployed Cloud Run backend by default (`https://youchat-im.cloud.r
 ./gradlew :composeApp:assembleDebug
 ```
 
-Open the repository root in Android Studio to run on an emulator or device.
+Open the repository root in Android Studio to run on an emulator or device. Place `google-services.json` under `composeApp/` locally if testing FCM.
 
 ### iOS (requires macOS + Xcode)
 
@@ -45,7 +60,10 @@ Every `main` push (or manual dispatch) builds both Android APK and iOS IPA, forc
 
 Pushing a `v*` tag creates/updates a versioned GitHub Release prefixed with the tag name (and marks it as Latest so the rolling `latest` Release won't supersede formal releases).
 
-### Optional Signing Secrets
+### Optional Signing & Firebase Secrets
+
+Firebase FCM (Android, optional; already configured for CI):
+- `GOOGLE_SERVICES_JSON_BASE64` (Base64-encoded `composeApp/google-services.json`, cleaned up in `always()`)
 
 Android release signing (all 4 required to enable):
 - `ANDROID_KEYSTORE_BASE64`
@@ -53,7 +71,7 @@ Android release signing (all 4 required to enable):
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
 
-iOS signed IPA (all 4 required to enable):
+iOS signed IPA (all 4 required to enable; provisioning profile should include Push Notifications capability for APNs):
 - `IOS_CERTIFICATE_BASE64` (`.p12` distribution/development certificate)
 - `IOS_CERTIFICATE_PASSWORD`
 - `IOS_PROVISIONING_PROFILE_BASE64` (`.mobileprovision` matching `com.zzh.youchat`)
@@ -65,9 +83,7 @@ iOS signed IPA (all 4 required to enable):
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full prioritized IM roadmap (P0–P4) and current completion status:
 
 - **P0 (Security & Foundation)**: Done
-- **P1 (Core IM MVP)**: Core complete (remaining: CI icon optimization, pushing `youchat-server`, device E2E test)
-- **P2 (Rich IM Experience)**: Planned (group chat, media messages, recall/reply/forward, push notifications, SQLite)
+- **P1 (Core IM MVP)**: Core complete (remaining: device E2E regression including push tap-to-open)
+- **P2 (Rich IM Experience)**: In progress — offline push (Android FCM + iOS direct APNs) & conversation mute completed; remaining: group chat, media messages, recall/reply/forward, SQLite
 - **P3 (Production Scale & Sync)**: Planned (Redis Pub/Sub multi-instance, multi-device sync, email verify, observability, release hardening)
 - **P4 (Advanced)**: Planned (WebRTC calls, E2EE, desktop/web clients, reactions/AI bots)
-
-

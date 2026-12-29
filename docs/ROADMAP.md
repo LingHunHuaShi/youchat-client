@@ -8,16 +8,19 @@
   - 技术栈：Java 21 + Spring Boot 3.3.3、Maven
   - 存储/缓存：可插拔存储连接器（`firestore` / `mysql` / `memory`）+ 缓存连接器（`memory` / `redis`）
   - 协议：单端口 HTTP REST + WebSocket（`/api/ws`）
+  - 离线推送：Android Google FCM HTTP v1（ADC 鉴权，高优先级 data-only 消息）+ iOS 直连 APNs HTTP/2（ES256 `.p8` JWT 鉴权，`sandbox`/`production` 自动重试修正）
 - **客户端仓库**：`LingHunHuaShi/youchat-client`
   - 技术栈：Kotlin Multiplatform (KMP) + Compose Multiplatform (CMP) + Ktor + kotlinx.serialization
   - 平台：Android + iOS 双端（`:composeApp` 共享业务与 UI，`iosApp/` SwiftUI 宿主工程）
-  - CI/CD：GitHub Actions 滚动 `latest` Release 自动覆盖打包 Android APK 与 iOS IPA（同时支持 `v*` 正式版本标签）
+  - 通知与推送：Android Google FCM（3 个通知渠道、`POST_NOTIFICATIONS` 动态权限）+ iOS 直连 APNs（`AppDelegate` / `UNUserNotificationCenterDelegate` 桥接、`iosApp.entitlements`）；支持点击通知直达聊天/好友申请页、云端同步通知设置、会话免打扰与测试推送
+  - CI/CD：GitHub Actions 滚动 `latest` Release 自动覆盖打包 Android APK 与 iOS IPA（同时支持 `v*` 正式版本标签）；Android 构建自动解密注入 `GOOGLE_SERVICES_JSON_BASE64`
 - **线上环境（Google Cloud Starter Tier）**
   - GCP 项目：`calm-spanner-d61wv`（区域 `us-west2`）
   - 数据库：Firestore Enterprise 命名库 `youchat-db`（已审计并发布默认拒绝客户端直连的安全规则 `firestore.rules`）
-  - 服务：Cloud Run `youchat-server`
+  - 服务：Cloud Run `youchat-server`（已部署含推送模块的修订版本 `youchat-server-00002-6gd`）
   - 自定义域名：`https://youchat-im.cloud.run`（WebSocket：`wss://youchat-im.cloud.run/api/ws`）
   - 默认域名：`https://youchat-server-821306830020.us-west2.run.app`（仍有效）
+  - Firebase Android 应用：`com.zzh.youchat`（App ID：`1:821306830020:android:56b4356130299eb43a6d91`，配置通过 GitHub Secret `GOOGLE_SERVICES_JSON_BASE64` 注入）
 
 ---
 
@@ -34,7 +37,7 @@
 
 ---
 
-## P1 — IM 最小可用闭环（核心已完成 ✅，剩余收尾项）
+## P1 — IM 最小可用闭环（核心已完成 ✅，剩余真机回归）
 
 - [x] 验证码获取、邮箱注册、登录、会话持久化与自动刷新 Token、退出登录
 - [x] 个人资料查看/编辑、修改密码、用户搜索（UID / 邮箱 / 昵称）
@@ -43,18 +46,18 @@
 - [x] 可靠消息收发：单端口 WebSocket 握手鉴权 + 心跳 + 断线重连 + `afterSeq` 差量补拉 + `beforeSeq` 历史分页 + `clientMsgId` 幂等去重 + 服务端严格递增 `seq` + ACK + HTTP 降级发送
 - [x] 客户端本地缓存（会话/联系人/消息/草稿）、发送中/失败重试状态、Emoji 快捷输入、服务器地址配置
 - [x] CI 编译提速：移除 `compose.materialIconsExtended`（替换 16 个图标为轻量内联 `AppIcons`）并在 Actions 缓存 `~/.konan`
-- [ ] 后端仓库 `youchat-server` 改动整理并推送到 GitHub
-- [ ] Android APK / iOS IPA 真机端到端回归（注册 → 登录 → 加好友 → 实时聊天 → 离线补拉）
+- [x] 后端仓库 `youchat-server` 改动整理并推送到 GitHub
+- [ ] Android APK / iOS IPA 真机端到端回归（注册 → 登录 → 加好友 → 实时聊天 → 离线补拉 → 通知推送与点击直达）
 
 ---
 
-## P2 — 完整 IM 核心体验（待实现）
+## P2 — 完整 IM 核心体验（进行中 🚧）
 
 - [ ] 群聊全流程（建群、群资料/公告、邀请/审批、踢人/退群/解散、群主转让/管理员、群成员列表、群消息持久化与 `@提醒`；基于现有 `GroupController` 脚手架补齐）
 - [ ] 富媒体消息（图片缩略图/原图、语音录制播放、文件、视频）+ 对象存储预签名直传 + 头像上传裁剪
 - [ ] 消息交互增强（撤回、引用回复、单条/合并转发、本地删除、正在输入状态、单聊/群聊已读回执展示）
-- [ ] 会话与关系管理增强（置顶、免打扰、清空记录、删除会话、黑名单拉黑、好友备注/分组）
-- [ ] 离线推送（APNs + FCM 设备 Token 管理、后台系统通知、未读角标、点击直达会话）
+- [ ] 会话与关系管理增强（置顶、清空记录、删除会话、黑名单拉黑、好友备注/分组；**会话免打扰已随推送设置上线 ✅**）
+- [x] 离线推送（Android Google FCM + iOS 直连 APNs 设备 Token 管理、前后台系统通知、通知偏好云端同步、会话免打扰、未读角标、点击直达聊天/好友申请页）
 - [ ] 客户端本地存储升级为 SQLDelight / Room KMP（SQLite），支持大消息量分页、本地全文搜索与离线待发队列
 
 ---
@@ -65,7 +68,7 @@
 - [ ] 多端同时在线与漫游同步（在线设备管理/踢下线、已读/撤回/草稿多端同步、统一 Sync 游标）
 - [ ] 邮箱验证与账号安全（注册邮箱校验、忘记密码重置、异常登录提醒）
 - [ ] 可观测性与运维（TraceId 结构化日志、指标监控与告警、数据备份、后端 CI/CD）
-- [ ] 发布规范化（Android 正式签名 + R8/ProGuard、iOS 正式证书 + TestFlight、应用内更新检查、正式独立域名）
+- [ ] 发布规范化（Android 正式签名 + R8/ProGuard、iOS 正式证书 + APNs `.p8` 生产凭据 + TestFlight、应用内更新检查、正式独立域名）
 
 ---
 
