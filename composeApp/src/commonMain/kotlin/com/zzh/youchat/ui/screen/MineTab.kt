@@ -37,7 +37,7 @@ fun MineTab(
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AvatarCircle(name = name, size = 60.dp, online = true)
+                AvatarCircle(name = name, size = 60.dp, online = true, avatarUrl = user?.avatarUrl)
                 Spacer(Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(name, style = MaterialTheme.typography.titleLarge)

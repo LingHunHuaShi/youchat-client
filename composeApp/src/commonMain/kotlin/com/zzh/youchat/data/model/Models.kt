@@ -66,7 +66,8 @@ data class UserDto(
     val status: String? = null,
     val online: Boolean = false,
     val areaName: String? = null,
-    val areaCode: String? = null
+    val areaCode: String? = null,
+    val avatarUrl: String? = null
 ) {
     val displayName: String
         get() = nickName?.takeIf { it.isNotBlank() } ?: uid
@@ -79,7 +80,15 @@ data class UpdateProfileRequest(
     val privacyLevel: String? = null,
     val introduction: String? = null,
     val areaName: String? = null,
-    val areaCode: String? = null
+    val areaCode: String? = null,
+    val avatarUrl: String? = null,
+    val avatarMediaId: String? = null
+)
+
+@Serializable
+data class UpdateAvatarRequest(
+    val mediaId: String? = null,
+    val avatarUrl: String? = null
 )
 
 @Serializable
@@ -94,7 +103,18 @@ data class ContactDto(
     val contactId: String = "",
     val status: String = "",
     val conversationId: String = "",
-    val user: UserDto? = null
+    val user: UserDto? = null,
+    val remark: String? = null,
+    val groupName: String? = null
+) {
+    val displayName: String
+        get() = remark?.takeIf { it.isNotBlank() } ?: user?.displayName ?: contactId
+}
+
+@Serializable
+data class UpdateContactRequest(
+    val remark: String? = null,
+    val groupName: String? = null
 )
 
 @Serializable
@@ -131,13 +151,33 @@ data class ConversationDto(
     val type: String = "DIRECT",
     val peerUid: String? = null,
     val peer: UserDto? = null,
+    val peerRemark: String? = null,
+    val groupId: String? = null,
+    val groupName: String? = null,
+    val groupAvatarUrl: String? = null,
+    val memberCount: Int = 0,
+    val dissolved: Boolean = false,
     val unreadCount: Int = 0,
     val lastReadSeq: Long = 0L,
+    val peerLastReadSeq: Long = 0L,
     val lastSeq: Long = 0L,
     val lastMessagePreview: String? = null,
     val lastMessageSenderUid: String? = null,
-    val lastMessageTime: Long = 0L
-)
+    val lastMessageTime: Long = 0L,
+    val pinned: Boolean = false,
+    val pinnedAt: Long = 0L,
+    val mentionCount: Int = 0
+) {
+    val isGroup: Boolean get() = type.equals("GROUP", ignoreCase = true)
+    val displayTitle: String
+        get() = if (isGroup) {
+            groupName?.takeIf { it.isNotBlank() } ?: groupId ?: "群聊"
+        } else {
+            peerRemark?.takeIf { it.isNotBlank() } ?: peer?.displayName ?: peerUid ?: "会话"
+        }
+    val displayAvatarUrl: String?
+        get() = if (isGroup) groupAvatarUrl else peer?.avatarUrl
+}
 
 @Serializable
 data class DirectConversationRequest(
@@ -147,6 +187,11 @@ data class DirectConversationRequest(
 @Serializable
 data class ReadReceiptRequest(
     val readSeq: Long
+)
+
+@Serializable
+data class PinConversationRequest(
+    val pinned: Boolean
 )
 
 @Serializable
@@ -167,14 +212,252 @@ data class ChatMessageDto(
     val msgType: String = "TEXT",
     val content: String = "",
     val createdAt: Long = 0L,
-    val localStatus: MessageSendStatus = MessageSendStatus.SENT
+    val localStatus: MessageSendStatus = MessageSendStatus.SENT,
+    // Rich media metadata
+    val mediaId: String? = null,
+    val mediaUrl: String? = null,
+    val thumbnailUrl: String? = null,
+    val fileName: String? = null,
+    val mimeType: String? = null,
+    val fileSize: Long? = null,
+    val mediaWidth: Int? = null,
+    val mediaHeight: Int? = null,
+    val mediaDurationMs: Long? = null,
+    // Reply quote metadata
+    val replyToMsgId: String? = null,
+    val replyToSeq: Long? = null,
+    val replyToSenderUid: String? = null,
+    val replyToSenderName: String? = null,
+    val replyToPreview: String? = null,
+    // Mentions
+    val mentionedUids: List<String>? = null,
+    // Recall metadata
+    val recalled: Boolean = false,
+    val recalledAt: Long? = null,
+    val recalledByUid: String? = null,
+    // Forward metadata
+    val forwardTitle: String? = null,
+    val forwardItemsJson: String? = null
+)
+
+@Serializable
+data class ForwardItemDto(
+    val msgId: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val msgType: String = "TEXT",
+    val content: String = "",
+    val mediaUrl: String? = null,
+    val thumbnailUrl: String? = null,
+    val fileName: String? = null,
+    val mimeType: String? = null,
+    val fileSize: Long? = null,
+    val mediaDurationMs: Long? = null,
+    val createdAt: Long = 0L
 )
 
 @Serializable
 data class SendMessageRequest(
     val clientMsgId: String,
+    val content: String = "",
+    val msgType: String = "TEXT",
+    val mediaId: String? = null,
+    val replyToMsgId: String? = null,
+    val mentionedUids: List<String>? = null,
+    val forwardTitle: String? = null,
+    val forwardItemsJson: String? = null
+)
+
+@Serializable
+data class ForwardMessagesRequest(
+    val mode: String, // SINGLE | MERGED
+    val sourceConversationId: String,
+    val messageIds: List<String>,
+    val targetConversationIds: List<String>,
+    val title: String? = null
+)
+
+@Serializable
+data class MessageReadReceiptDto(
+    val conversationId: String = "",
+    val seq: Long = 0L,
+    val readCount: Int = 0,
+    val totalRecipients: Int = 0,
+    val readMembers: List<UserDto> = emptyList(),
+    val unreadMembers: List<UserDto> = emptyList()
+)
+
+@Serializable
+data class GroupDetailDto(
+    val gid: String = "",
+    val conversationId: String = "",
+    val groupName: String = "",
+    val groupNotice: String? = null,
+    val ownerUid: String = "",
+    val avatarUrl: String? = null,
+    val privacyLevel: String? = "LEVEL_1",
+    val groupStats: String? = "NORMAL",
+    val joinApprovalRequired: Boolean = false,
+    val maxMembers: Int = 500,
+    val memberCount: Int = 0,
+    val myRole: String? = null,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+@Serializable
+data class GroupMemberDto(
+    val gid: String = "",
+    val uid: String = "",
+    val role: String = "MEMBER",
+    val nicknameInGroup: String? = null,
+    val invitedByUid: String? = null,
+    val joinedAt: Long = 0L,
+    val user: UserDto? = null
+) {
+    val displayName: String
+        get() = nicknameInGroup?.takeIf { it.isNotBlank() } ?: user?.displayName ?: uid
+}
+
+@Serializable
+data class GroupJoinRequestDto(
+    val requestId: String = "",
+    val gid: String = "",
+    val groupName: String = "",
+    val groupAvatarUrl: String? = null,
+    val applicantUid: String = "",
+    val applicant: UserDto? = null,
+    val inviterUid: String? = null,
+    val inviter: UserDto? = null,
+    val requestType: String = "APPLY",
+    val reason: String? = null,
+    val status: String = "PENDING",
+    val operatorUid: String? = null,
+    val createdAt: Long = 0L,
+    val handledAt: Long = 0L
+)
+
+@Serializable
+data class CreateGroupRequest(
+    val groupName: String,
+    val groupNotice: String = "",
+    val privacyLevel: String = "LEVEL_1",
+    val joinApprovalRequired: Boolean = false,
+    val avatarMediaId: String? = null,
+    val memberUids: List<String> = emptyList()
+)
+
+@Serializable
+data class UpdateGroupRequest(
+    val groupName: String? = null,
+    val groupNotice: String? = null,
+    val privacyLevel: String? = null,
+    val joinApprovalRequired: Boolean? = null,
+    val avatarMediaId: String? = null,
+    val avatarUrl: String? = null
+)
+
+@Serializable
+data class InviteGroupMembersRequest(
+    val memberUids: List<String>,
+    val reason: String = ""
+)
+
+@Serializable
+data class JoinGroupRequestBody(
+    val reason: String = ""
+)
+
+@Serializable
+data class HandleGroupRequestBody(
+    val action: String // APPROVE | REJECT
+)
+
+@Serializable
+data class TransferOwnerRequest(
+    val newOwnerUid: String
+)
+
+@Serializable
+data class UpdateMemberRoleRequest(
+    val role: String // ADMIN | MEMBER
+)
+
+@Serializable
+data class UpdateGroupMemberMeRequest(
+    val nicknameInGroup: String
+)
+
+@Serializable
+data class PresignMediaRequest(
+    val kind: String,
+    val fileName: String? = null,
+    val mimeType: String? = null,
+    val sizeBytes: Long,
+    val width: Int? = null,
+    val height: Int? = null,
+    val durationMs: Long? = null,
+    val hasThumbnail: Boolean = false
+)
+
+@Serializable
+data class PresignUploadDto(
+    val mediaId: String = "",
+    val uploadMethod: String = "PUT",
+    val uploadUrl: String = "",
+    val uploadHeaders: Map<String, String> = emptyMap(),
+    val thumbnailUploadUrl: String? = null,
+    val thumbnailUploadHeaders: Map<String, String>? = null,
+    val downloadUrl: String = "",
+    val thumbnailUrl: String? = null,
+    val directToObjectStorage: Boolean = false,
+    val expiresAt: Long = 0L
+)
+
+@Serializable
+data class MediaObjectDto(
+    val mediaId: String = "",
+    val kind: String = "",
+    val fileName: String? = null,
+    val mimeType: String? = null,
+    val sizeBytes: Long = 0L,
+    val storageBackend: String = "",
+    val width: Int? = null,
+    val height: Int? = null,
+    val durationMs: Long? = null,
+    val status: String = "",
+    val downloadUrl: String = "",
+    val thumbnailUrl: String? = null
+)
+
+@Serializable
+data class TypingEventDto(
+    val conversationId: String = "",
+    val uid: String = "",
+    val nickName: String = "",
+    val typing: Boolean = false,
+    val timestamp: Long = 0L
+)
+
+@Serializable
+data class LocalSearchResult(
+    val message: ChatMessageDto,
+    val conversationId: String,
+    val conversationTitle: String
+)
+
+@Serializable
+data class OfflineOutboxItem(
+    val clientMsgId: String,
+    val conversationId: String,
+    val msgType: String,
     val content: String,
-    val msgType: String = "TEXT"
+    val payloadJson: String,
+    val status: String,
+    val retryCount: Int,
+    val nextRetryAt: Long,
+    val lastError: String?,
+    val createdAt: Long
 )
 
 @Serializable
@@ -217,7 +500,7 @@ data class RegisterPushDeviceRequest(
     val provider: String,
     val token: String,
     val apnsEnvironment: String? = null,
-    val appVersion: String = "1.0.0",
+    val appVersion: String = "1.1.0",
     val locale: String? = null
 )
 

@@ -4,10 +4,10 @@ Cross-platform Android + iOS client for YouChat built with **Kotlin Multiplatfor
 
 ## Project Structure
 
-- `composeApp/src/commonMain` — shared data models, local cache, Ktor REST/WebSocket client, reactive app state, notification abstraction (`platform/Notifications.kt`), and Compose Multiplatform UI (including `NotificationSettingsScreen`).
-- `composeApp/src/androidMain` — Android entry point (`MainActivity`), OkHttp engine, SharedPreferences store, Bitmap decoder, and Google FCM push integration (`platform/Notifications.android.kt`, `push/YouChatFirebaseMessagingService.kt`, notification channels & icon).
-- `composeApp/src/iosMain` — iOS entry point (`MainViewController`), Darwin engine, NSUserDefaults store, Skia image decoder, and Swift-bridged APNs manager (`platform/Notifications.ios.kt`).
-- `iosApp/` — SwiftUI Xcode host app embedding the shared `ComposeApp` framework, with `AppDelegate` implementing `UNUserNotificationCenterDelegate` + direct APNs registration (`iOSApp.swift`), `UIBackgroundModes: remote-notification` (`Info.plist`), and `aps-environment` (`iosApp.entitlements`).
+- `composeApp/src/commonMain` — shared data models, **SQLDelight** local SQLite database (`YouChat.sq` + FTS4 CJK/English search + offline outbox queue), Ktor REST/WebSocket client, reactive app state, media & notification abstractions (`platform/MediaPlatform.kt`, `platform/Notifications.kt`), and Compose Multiplatform UI (groups, rich media bubbles, interactive avatar cropper, blacklist, forwarded history detail, notification settings).
+- `composeApp/src/androidMain` — Android entry point (`MainActivity`), OkHttp engine, SQLDelight Android driver, SharedPreferences store, MediaRecorder/MediaPlayer/FileProvider media bridge, and Google FCM push integration (`platform/Notifications.android.kt`, `push/YouChatFirebaseMessagingService.kt`, notification channels & icon).
+- `composeApp/src/iosMain` — iOS entry point (`MainViewController`), Darwin engine, SQLDelight Native driver (`-lsqlite3`), NSUserDefaults store, Skia image crop/thumbnail bridge, and Swift-bridged media & APNs managers (`platform/MediaPlatform.ios.kt`, `platform/Notifications.ios.kt`).
+- `iosApp/` — SwiftUI Xcode host app embedding the shared `ComposeApp` framework, with `AppDelegate` implementing `UNUserNotificationCenterDelegate`, direct APNs registration, `PHPicker`/`UIDocumentPicker`/`AVAudioRecorder`/`AVAudioPlayer`/`AVPlayer` (`iOSApp.swift`), `UIBackgroundModes: remote-notification` & media usage descriptions (`Info.plist`), and `aps-environment` (`iosApp.entitlements`).
 
 ## Default Server
 
@@ -83,7 +83,7 @@ iOS signed IPA (all 4 required to enable; provisioning profile should include Pu
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full prioritized IM roadmap (P0–P4) and current completion status:
 
 - **P0 (Security & Foundation)**: Done
-- **P1 (Core IM MVP)**: Core complete (remaining: device E2E regression including push tap-to-open)
-- **P2 (Rich IM Experience)**: In progress — offline push (Android FCM + iOS direct APNs) & conversation mute completed; remaining: group chat, media messages, recall/reply/forward, SQLite
+- **P1 (Core IM MVP)**: Core complete (remaining: manual physical-device E2E regression; automated tests & live Cloud Run smoke checks passed)
+- **P2 (Rich IM Experience)**: Done — group chat full lifecycle & `@mentions`, rich media messages (image/voice/file/video) + presigned upload + avatar cropper, recall/reply/forward/local delete/typing/read receipts, pin/clear/delete/blacklist/friend remarks & groups, offline push (FCM + APNs), and SQLDelight SQLite storage with FTS4 CJK/English search & offline outbox queue
 - **P3 (Production Scale & Sync)**: Planned (Redis Pub/Sub multi-instance, multi-device sync, email verify, observability, release hardening)
 - **P4 (Advanced)**: Planned (WebRTC calls, E2EE, desktop/web clients, reactions/AI bots)
