@@ -2,6 +2,7 @@ package com.zzh.youchat
 
 import com.zzh.youchat.data.local.LocalChatStore
 import com.zzh.youchat.data.local.SearchTokenizer
+import com.zzh.youchat.data.model.AuthSessionDto
 import com.zzh.youchat.data.model.ChatMessageDto
 import com.zzh.youchat.data.model.ConversationDto
 import com.zzh.youchat.data.model.ForwardItemDto
@@ -12,6 +13,7 @@ import com.zzh.youchat.data.model.RegisterPushDeviceRequest
 import com.zzh.youchat.data.model.RegisterRequest
 import com.zzh.youchat.data.model.SendMessageRequest
 import com.zzh.youchat.data.model.WsFrameDto
+import com.zzh.youchat.data.model.extractJwtExpirationMillis
 import com.zzh.youchat.network.YouChatWebSocketClient
 import com.zzh.youchat.platform.KeyValueStore
 import kotlinx.serialization.encodeToString
@@ -19,6 +21,7 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -32,6 +35,25 @@ private class InMemoryKvStore : KeyValueStore {
     override fun clearPrefix(prefix: String) {
         map.keys.removeAll { it.startsWith(prefix) }
     }
+}
+
+private fun encodeBase64UrlNoPad(input: String): String {
+    val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    val bytes = input.encodeToByteArray()
+    val sb = StringBuilder()
+    var i = 0
+    while (i < bytes.size) {
+        val b0 = bytes[i].toInt() and 0xFF
+        val b1 = if (i + 1 < bytes.size) bytes[i + 1].toInt() and 0xFF else 0
+        val b2 = if (i + 2 < bytes.size) bytes[i + 2].toInt() and 0xFF else 0
+        val n = (b0 shl 16) or (b1 shl 8) or b2
+        sb.append(alphabet[(n shr 18) and 0x3F])
+        sb.append(alphabet[(n shr 12) and 0x3F])
+        if (i + 1 < bytes.size) sb.append(alphabet[(n shr 6) and 0x3F])
+        if (i + 2 < bytes.size) sb.append(alphabet[n and 0x3F])
+        i += 3
+    }
+    return sb.toString()
 }
 
 class YouChatClientTest {
@@ -207,5 +229,53 @@ class YouChatClientTest {
         val frame = json.decodeFromString<WsFrameDto>(wsRaw)
         assertEquals("MESSAGE_RECALLED", frame.type)
         assertNotNull(frame.payload)
+    }
+
+    @Test
+    fun authSessionExpiryHelpersAndJwtFallbackWorkProperly() {
+        val expSec = 1_800_000_000L
+        val expMs = expSec * 1000L
+        val fakeJwt = "${encodeBase64UrlNoPad("""{"alg":"RS256"}""")}.${encodeBase64UrlNoPad("""{"sub":"u1","exp":$expSec}""")}.sig"
+
+        assertEquals(expMs, extractJwtExpirationMillis(fakeJwt))
+        assertNull(extractJwtExpirationMillis("not-a-jwt"))
+
+        // Legacy session persisted without issuedAtMs / expiresAtMs
+        val legacy = AuthSessionDto(uid = "u1", token = fakeJwt, refreshToken = "rt1")
+        assertEquals(expMs, legacy.resolvedExpiresAtMs())
+        assertFalse(legacy.needsProactiveRefresh(expMs - 31 * 60_000L))
+        assertTrue(legacy.needsProactiveRefresh(expMs - 29 * 60_000L))
+        assertFalse(legacy.isHardExpired(expMs - 60_000L))
+        assertTrue(legacy.isHardExpired(expMs - 10_000L))
+
+        // withComputedExpiry with 24h TTL uses 6h proactive lead window
+        val now = 1_700_000_000_000L
+        val session24h = AuthSessionDto(uid = "u1", token = "opaque", refreshToken = "rt1", expiresIn = 86_400L)
+            .withComputedExpiry(now)
+        assertEquals(now, session24h.issuedAtMs)
+        assertEquals(now + 86_400_000L, session24h.expiresAtMs)
+        assertFalse(session24h.needsProactiveRefresh(now + 17 * 3_600_000L))
+        assertTrue(session24h.needsProactiveRefresh(now + 18 * 3_600_000L))
+        assertTrue(session24h.needsProactiveRefresh(now + 12 * 3_600_000L, customLeadTimeMs = 12 * 3_600_000L))
+        assertFalse(session24h.isHardExpired(now + 23 * 3_600_000L))
+        assertTrue(session24h.isHardExpired(now + 86_400_000L - 10_000L))
+    }
+
+    @Test
+    fun deviceIdPersistsAcrossSessionClearAndUserCacheClear() {
+        val store = LocalChatStore(InMemoryKvStore())
+        val first = store.getOrCreateDeviceId()
+        assertTrue(first.isNotBlank())
+        store.saveSession(AuthSessionDto(uid = "u1", token = "t1", refreshToken = "r1"))
+        store.savePushSettings("u1", PushSettingsDto(enabled = false))
+
+        store.clearSession()
+        store.clearUserCache("u1")
+
+        val afterClear = store.getOrCreateDeviceId()
+        assertEquals(first, afterClear)
+
+        val otherStore = LocalChatStore(InMemoryKvStore())
+        assertNotEquals(first, otherStore.getOrCreateDeviceId())
     }
 }

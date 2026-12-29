@@ -2,6 +2,7 @@ package com.zzh.youchat.network
 
 import com.zzh.youchat.data.model.*
 import com.zzh.youchat.platform.createHttpClientEngine
+import com.zzh.youchat.platform.currentTimeMillis
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -15,6 +16,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -25,11 +27,20 @@ sealed class ApiResult<out T> {
     data class Failure(val code: Int, val message: String) : ApiResult<Nothing>()
 }
 
+sealed class RefreshOutcome {
+    data class Refreshed(val session: AuthSessionDto) : RefreshOutcome()
+    data class AuthInvalid(val code: Int, val message: String) : RefreshOutcome()
+    data class TransientFailure(val code: Int, val message: String) : RefreshOutcome()
+    data object AlreadyLoggedOut : RefreshOutcome()
+}
+
 class YouChatApiClient(
     private val baseUrlProvider: () -> String,
     private val sessionProvider: () -> AuthSessionDto?,
     private val onSessionUpdated: (AuthSessionDto) -> Unit,
-    private val onSessionExpired: () -> Unit
+    private val onSessionExpired: () -> Unit,
+    private val deviceIdProvider: () -> String? = { null },
+    private val clock: () -> Long = { currentTimeMillis() }
 ) {
     val json = Json {
         ignoreUnknownKeys = true
@@ -60,11 +71,15 @@ class YouChatApiClient(
         return if (raw.startsWith("/")) "$base$raw" else "$base/$raw"
     }
 
+    private fun isOwnServerUrl(fullUrl: String): Boolean {
+        val base = baseUrlProvider().trim().trimEnd('/')
+        return base.isNotEmpty() && fullUrl.startsWith(base, ignoreCase = true)
+    }
+
     fun authHeadersFor(urlOrPath: String): Map<String, String> {
         val full = resolveUrl(urlOrPath)
-        val base = baseUrlProvider().trim().trimEnd('/')
         val token = sessionProvider()?.token
-        return if (!token.isNullOrBlank() && full.startsWith(base, ignoreCase = true)) {
+        return if (!token.isNullOrBlank() && isOwnServerUrl(full)) {
             mapOf(HttpHeaders.Authorization to "Bearer $token")
         } else {
             emptyMap()
@@ -99,11 +114,12 @@ class YouChatApiClient(
         }
     }
 
-    suspend fun logout(refreshToken: String?): ApiResult<String> = executeAuthorized { token ->
+    suspend fun logout(refreshToken: String? = null): ApiResult<String> = executeAuthorized { token ->
+        val latestRefreshToken = sessionProvider()?.refreshToken ?: refreshToken
         httpClient.post(apiUrl("/auth/logout")) {
             bearer(token)
             contentType(ContentType.Application.Json)
-            setBody(LogoutRequest(refreshToken))
+            setBody(LogoutRequest(latestRefreshToken))
         }
     }
 
@@ -424,17 +440,50 @@ class YouChatApiClient(
     }
 
     suspend fun downloadBytes(urlOrPath: String): ApiResult<ByteArray> {
+        val fullUrl = resolveUrl(urlOrPath)
+        val ownServer = isOwnServerUrl(fullUrl)
         return try {
-            val fullUrl = resolveUrl(urlOrPath)
-            val hdrs = authHeadersFor(fullUrl)
-            val res = httpClient.get(fullUrl) {
-                hdrs.forEach { (k, v) -> header(k, v) }
+            var activeToken: String? = null
+            if (ownServer) {
+                val currentSession = sessionProvider()
+                if (currentSession != null && currentSession.token.isNotBlank()) {
+                    activeToken = currentSession.token
+                    if (currentSession.needsProactiveRefresh(clock())) {
+                        when (val pre = ensureValidAccessToken()) {
+                            is RefreshOutcome.Refreshed -> activeToken = pre.session.token
+                            is RefreshOutcome.AuthInvalid -> return ApiResult.Failure(pre.code, pre.message)
+                            is RefreshOutcome.AlreadyLoggedOut -> return ApiResult.Failure(401, "未登录")
+                            is RefreshOutcome.TransientFailure -> {
+                                if (currentSession.isHardExpired(clock())) {
+                                    return ApiResult.Failure(pre.code, pre.message)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            var res = httpClient.get(fullUrl) {
+                if (!activeToken.isNullOrBlank()) {
+                    bearer(activeToken)
+                }
+            }
+            if (ownServer && res.status == HttpStatusCode.Unauthorized && !activeToken.isNullOrBlank()) {
+                when (val refreshed = ensureValidAccessToken(forceRefresh = true, failedToken = activeToken)) {
+                    is RefreshOutcome.Refreshed -> {
+                        res = httpClient.get(fullUrl) { bearer(refreshed.session.token) }
+                    }
+                    is RefreshOutcome.AuthInvalid -> return ApiResult.Failure(refreshed.code, refreshed.message)
+                    is RefreshOutcome.AlreadyLoggedOut -> return ApiResult.Failure(401, "登录已过期，请重新登录")
+                    is RefreshOutcome.TransientFailure -> return ApiResult.Failure(refreshed.code, refreshed.message)
+                }
             }
             if (res.status.value in 200..299) {
                 ApiResult.Success(res.bodyAsBytes())
             } else {
                 ApiResult.Failure(res.status.value, "下载失败 (HTTP ${res.status.value})")
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             ApiResult.Failure(-1, e.message ?: "下载失败")
         }
@@ -486,6 +535,8 @@ class YouChatApiClient(
     ): ApiResult<T> {
         return try {
             parseResponse(block())
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             ApiResult.Failure(-1, e.message ?: "网络请求失败")
         }
@@ -494,45 +545,116 @@ class YouChatApiClient(
     private suspend inline fun <reified T> executeAuthorized(
         noinline block: suspend (String) -> HttpResponse
     ): ApiResult<T> {
-        val token = sessionProvider()?.token
-        if (token.isNullOrBlank()) {
+        val currentSession = sessionProvider()
+        if (currentSession == null || currentSession.token.isBlank()) {
             return ApiResult.Failure(401, "未登录")
         }
         return try {
-            var response = block(token)
+            var activeToken = currentSession.token
+            if (currentSession.needsProactiveRefresh(clock())) {
+                when (val pre = ensureValidAccessToken()) {
+                    is RefreshOutcome.Refreshed -> activeToken = pre.session.token
+                    is RefreshOutcome.AuthInvalid -> return ApiResult.Failure(pre.code, pre.message)
+                    is RefreshOutcome.AlreadyLoggedOut -> return ApiResult.Failure(401, "未登录")
+                    is RefreshOutcome.TransientFailure -> {
+                        if (currentSession.isHardExpired(clock())) {
+                            return ApiResult.Failure(pre.code, pre.message)
+                        }
+                    }
+                }
+            }
+            var response = block(activeToken)
             if (response.status == HttpStatusCode.Unauthorized) {
-                val refreshed = tryRefreshToken()
-                if (refreshed != null) {
-                    response = block(refreshed.token)
-                } else {
-                    onSessionExpired()
-                    return ApiResult.Failure(401, "登录已过期，请重新登录")
+                when (val refreshed = ensureValidAccessToken(forceRefresh = true, failedToken = activeToken)) {
+                    is RefreshOutcome.Refreshed -> {
+                        response = block(refreshed.session.token)
+                    }
+                    is RefreshOutcome.AuthInvalid -> {
+                        return ApiResult.Failure(refreshed.code, refreshed.message)
+                    }
+                    is RefreshOutcome.AlreadyLoggedOut -> {
+                        return ApiResult.Failure(401, "登录已过期，请重新登录")
+                    }
+                    is RefreshOutcome.TransientFailure -> {
+                        return ApiResult.Failure(refreshed.code, refreshed.message)
+                    }
                 }
             }
             parseResponse(response)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             ApiResult.Failure(-1, e.message ?: "网络请求失败")
         }
     }
 
-    private suspend fun tryRefreshToken(): AuthSessionDto? = refreshMutex.withLock {
-        val current = sessionProvider() ?: return@withLock null
-        if (current.refreshToken.isBlank()) return@withLock null
-        return@withLock try {
-            val res = httpClient.post(apiUrl("/auth/refresh")) {
-                contentType(ContentType.Application.Json)
-                setBody(RefreshRequest(current.refreshToken))
+    suspend fun ensureValidAccessToken(
+        leadTimeMs: Long? = null,
+        forceRefresh: Boolean = false,
+        failedToken: String? = null
+    ): RefreshOutcome {
+        if (!forceRefresh && failedToken == null) {
+            val quick = sessionProvider() ?: return RefreshOutcome.AlreadyLoggedOut
+            if (quick.token.isNotBlank() && !quick.needsProactiveRefresh(clock(), leadTimeMs)) {
+                return RefreshOutcome.Refreshed(quick)
             }
-            val parsed: ApiResult<AuthSessionDto> = parseResponse(res)
-            if (parsed is ApiResult.Success) {
-                onSessionUpdated(parsed.data)
-                parsed.data
-            } else {
-                null
-            }
-        } catch (_: Exception) {
-            null
         }
+        return refreshMutex.withLock {
+            val current = sessionProvider() ?: return@withLock RefreshOutcome.AlreadyLoggedOut
+            if (failedToken != null && current.token.isNotBlank() && current.token != failedToken) {
+                return@withLock RefreshOutcome.Refreshed(current)
+            }
+            if (!forceRefresh && failedToken == null && current.token.isNotBlank() && !current.needsProactiveRefresh(clock(), leadTimeMs)) {
+                return@withLock RefreshOutcome.Refreshed(current)
+            }
+            if (current.refreshToken.isBlank()) {
+                return@withLock if (failedToken != null) {
+                    onSessionExpired()
+                    RefreshOutcome.AuthInvalid(401, "登录已过期，请重新登录")
+                } else {
+                    RefreshOutcome.TransientFailure(0, "缺少刷新令牌")
+                }
+            }
+            try {
+                val res = httpClient.post(apiUrl("/auth/refresh")) {
+                    contentType(ContentType.Application.Json)
+                    setBody(RefreshRequest(refreshToken = current.refreshToken, deviceId = deviceIdProvider()))
+                }
+                if (res.status.value in 200..299) {
+                    val parsed: ApiResult<AuthSessionDto> = parseResponse(res)
+                    if (parsed is ApiResult.Success && parsed.data.token.isNotBlank()) {
+                        val updated = parsed.data.withComputedExpiry(clock())
+                        onSessionUpdated(updated)
+                        RefreshOutcome.Refreshed(updated)
+                    } else {
+                        val failure = parsed as? ApiResult.Failure
+                        RefreshOutcome.TransientFailure(
+                            failure?.code ?: -1,
+                            failure?.message ?: "刷新响应无效"
+                        )
+                    }
+                } else {
+                    val errMsg = extractErrorMessage(res)
+                    if (res.status == HttpStatusCode.Unauthorized || res.status == HttpStatusCode.Forbidden) {
+                        onSessionExpired()
+                        RefreshOutcome.AuthInvalid(res.status.value, errMsg)
+                    } else {
+                        RefreshOutcome.TransientFailure(res.status.value, errMsg)
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                RefreshOutcome.TransientFailure(-1, e.message ?: "网络请求失败")
+            }
+        }
+    }
+
+    private suspend fun extractErrorMessage(response: HttpResponse): String {
+        val text = runCatching { response.bodyAsText() }.getOrDefault("")
+        return runCatching {
+            json.decodeFromString<ApiResponse<Unit>>(text).msg
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "HTTP ${response.status.value}"
     }
 
     private suspend inline fun <reified T> parseResponse(response: HttpResponse): ApiResult<T> {

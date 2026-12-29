@@ -1,7 +1,12 @@
 package com.zzh.youchat.data.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 @Serializable
 data class ApiResponse<T>(
@@ -31,18 +36,61 @@ data class LoginRequest(
     val email: String,
     val password: String,
     val captchaImgUuid: String,
-    val captchaCode: String
+    val captchaCode: String,
+    val deviceId: String? = null
 )
 
 @Serializable
 data class RefreshRequest(
-    val refreshToken: String
+    val refreshToken: String,
+    val deviceId: String? = null
 )
 
 @Serializable
 data class LogoutRequest(
     val refreshToken: String? = null
 )
+
+private val jwtPayloadJson = Json { ignoreUnknownKeys = true }
+
+fun extractJwtExpirationMillis(jwt: String): Long? {
+    val parts = jwt.split('.')
+    if (parts.size < 2) return null
+    val bytes = decodeBase64Url(parts[1]) ?: return null
+    val text = bytes.decodeToString()
+    val expSeconds = runCatching {
+        jwtPayloadJson.parseToJsonElement(text)
+            .jsonObject["exp"]
+            ?.jsonPrimitive
+            ?.let { it.longOrNull ?: it.contentOrNull?.toLongOrNull() }
+    }.getOrNull() ?: return null
+    return if (expSeconds > 0L) expSeconds * 1000L else null
+}
+
+private fun decodeBase64Url(input: String): ByteArray? {
+    val clean = input.trim().trimEnd('=')
+    if (clean.isEmpty()) return null
+    val out = ArrayList<Byte>((clean.length * 3) / 4)
+    var buffer = 0
+    var bits = 0
+    for (ch in clean) {
+        val value = when (ch) {
+            in 'A'..'Z' -> ch - 'A'
+            in 'a'..'z' -> ch - 'a' + 26
+            in '0'..'9' -> ch - '0' + 52
+            '-', '+' -> 62
+            '_', '/' -> 63
+            else -> return null
+        }
+        buffer = (buffer shl 6) or value
+        bits += 6
+        if (bits >= 8) {
+            bits -= 8
+            out.add(((buffer shr bits) and 0xFF).toByte())
+        }
+    }
+    return out.toByteArray()
+}
 
 @Serializable
 data class AuthSessionDto(
@@ -52,8 +100,43 @@ data class AuthSessionDto(
     val expiresIn: Long = 0L,
     val email: String = "",
     val nickname: String = "",
-    val isAdmin: Boolean = false
-)
+    val isAdmin: Boolean = false,
+    val issuedAtMs: Long = 0L,
+    val expiresAtMs: Long = 0L
+) {
+    fun withComputedExpiry(nowMs: Long): AuthSessionDto {
+        val computedExpiresAt = if (expiresIn > 0L) {
+            nowMs + expiresIn * 1000L
+        } else {
+            extractJwtExpirationMillis(token) ?: 0L
+        }
+        return copy(issuedAtMs = nowMs, expiresAtMs = computedExpiresAt)
+    }
+
+    fun resolvedExpiresAtMs(): Long {
+        if (expiresAtMs > 0L) return expiresAtMs
+        if (issuedAtMs > 0L && expiresIn > 0L) return issuedAtMs + expiresIn * 1000L
+        return extractJwtExpirationMillis(token) ?: 0L
+    }
+
+    fun isHardExpired(nowMs: Long, skewMs: Long = 30_000L): Boolean {
+        val expMs = resolvedExpiresAtMs()
+        return expMs > 0L && nowMs + skewMs >= expMs
+    }
+
+    fun needsProactiveRefresh(nowMs: Long, customLeadTimeMs: Long? = null): Boolean {
+        val expMs = resolvedExpiresAtMs()
+        if (expMs <= 0L) return false
+        val defaultLead = if (expiresIn > 0L) {
+            val totalMs = expiresIn * 1000L
+            minOf(6 * 3_600_000L, maxOf(totalMs / 4L, minOf(5 * 60_000L, totalMs / 2L)))
+        } else {
+            30 * 60_000L
+        }
+        val effectiveLead = customLeadTimeMs ?: defaultLead
+        return nowMs + effectiveLead >= expMs
+    }
+}
 
 @Serializable
 data class UserDto(
@@ -94,7 +177,8 @@ data class UpdateAvatarRequest(
 @Serializable
 data class ChangePasswordRequest(
     val oldPassword: String,
-    val newPassword: String
+    val newPassword: String,
+    val currentRefreshToken: String? = null
 )
 
 @Serializable

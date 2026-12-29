@@ -92,19 +92,27 @@ class YouChatAppState {
         baseUrlProvider = { _uiState.value.serverUrl },
         sessionProvider = { _uiState.value.session },
         onSessionUpdated = { newSession ->
-            localRepo.saveSession(newSession)
-            _uiState.update { it.copy(session = newSession) }
+            val normalized = newSession.withComputedExpiry(currentTimeMillis())
+            localRepo.saveSession(normalized)
+            _uiState.update { it.copy(session = normalized) }
         },
         onSessionExpired = {
-            handleLocalLogout("登录已过期，请重新登录")
-        }
+            triggerSessionExpired()
+        },
+        deviceIdProvider = { localRepo.getOrCreateDeviceId() }
     )
 
     private val ws = YouChatWebSocketClient(
         httpClient = api.httpClient,
         json = api.json,
         baseUrlProvider = { _uiState.value.serverUrl },
-        tokenProvider = { _uiState.value.session?.token }
+        tokenProvider = { forceRefresh, failedToken ->
+            when (val res = api.ensureValidAccessToken(forceRefresh = forceRefresh, failedToken = failedToken)) {
+                is RefreshOutcome.Refreshed -> res.session.token
+                is RefreshOutcome.AuthInvalid, is RefreshOutcome.AlreadyLoggedOut -> null
+                is RefreshOutcome.TransientFailure -> _uiState.value.session?.token?.takeIf { it.isNotBlank() }
+            }
+        }
     )
 
     init {
@@ -153,14 +161,34 @@ class YouChatAppState {
             var wasForeground = notificationManager.isAppForeground.value
             notificationManager.isAppForeground.collect { isForeground ->
                 if (isForeground && !wasForeground && _uiState.value.isLoggedIn) {
-                    refreshAll()
-                    flushOutbox()
-                    _uiState.value.activeConversationId?.let { cid ->
-                        notificationManager.cancelConversationNotifications(cid)
-                        markActiveRead(cid)
+                    scope.launch {
+                        val currentSession = _uiState.value.session
+                        val halfLifeMs = if (currentSession != null && currentSession.expiresIn > 0L) {
+                            (currentSession.expiresIn * 1000L) / 2L
+                        } else {
+                            null
+                        }
+                        api.ensureValidAccessToken(leadTimeMs = halfLifeMs)
+                        if (!_uiState.value.isLoggedIn) return@launch
+                        ws.reconnectIfDisconnected()
+                        refreshAll()
+                        flushOutbox()
+                        _uiState.value.activeConversationId?.let { cid ->
+                            notificationManager.cancelConversationNotifications(cid)
+                            markActiveRead(cid)
+                        }
                     }
                 }
                 wasForeground = isForeground
+            }
+        }
+        // Periodic token keep-alive ticker (every 15 minutes)
+        scope.launch {
+            while (isActive) {
+                delay(15 * 60_000L)
+                if (_uiState.value.isLoggedIn) {
+                    api.ensureValidAccessToken()
+                }
             }
         }
         // Periodic offline outbox retry ticker
@@ -285,25 +313,27 @@ class YouChatAppState {
                     email = email.trim(),
                     password = password,
                     captchaImgUuid = uuid,
-                    captchaCode = captchaCode.trim()
+                    captchaCode = captchaCode.trim(),
+                    deviceId = localRepo.getOrCreateDeviceId()
                 )
             )
             _uiState.update { it.copy(isLoading = false) }
             when (res) {
                 is ApiResult.Success -> {
-                    localRepo.saveSession(res.data)
+                    val normalizedSession = res.data.withComputedExpiry(currentTimeMillis())
+                    localRepo.saveSession(normalizedSession)
                     _uiState.update {
                         it.copy(
-                            session = res.data,
+                            session = normalizedSession,
                             currentUser = UserDto(
-                                uid = res.data.uid,
-                                nickName = res.data.nickname,
-                                email = res.data.email
+                                uid = normalizedSession.uid,
+                                nickName = normalizedSession.nickname,
+                                email = normalizedSession.email
                             ),
                             infoMessage = "登录成功"
                         )
                     }
-                    hydrateCache(res.data.uid)
+                    hydrateCache(normalizedSession.uid)
                     notificationManager.updateLocalSoundEnabled(_uiState.value.pushSettings.sound)
                     ws.start(scope)
                     refreshAll()
@@ -333,6 +363,24 @@ class YouChatAppState {
             runCatching { api.logout(rt) }
             handleLocalLogout(null)
             onComplete()
+        }
+    }
+
+    private fun triggerSessionExpired() {
+        var shouldLogout = false
+        while (true) {
+            val prev = _uiState.value
+            if (prev.session == null) break
+            if (_uiState.compareAndSet(prev, prev.copy(session = null))) {
+                shouldLogout = true
+                break
+            }
+        }
+        if (shouldLogout) {
+            localRepo.clearSession()
+            scope.launch {
+                handleLocalLogout("登录已过期，请重新登录")
+            }
         }
     }
 
@@ -383,6 +431,10 @@ class YouChatAppState {
     fun refreshAll() {
         if (!_uiState.value.isLoggedIn) return
         scope.launch {
+            val pre = api.ensureValidAccessToken()
+            if (pre is RefreshOutcome.AuthInvalid || pre is RefreshOutcome.AlreadyLoggedOut) {
+                return@launch
+            }
             launch { refreshMe() }
             launch { refreshContacts() }
             launch { refreshBlacklist() }
@@ -597,7 +649,13 @@ class YouChatAppState {
     fun changePassword(oldPassword: String, newPassword: String, onSuccess: () -> Unit) {
         scope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val res = api.changePassword(ChangePasswordRequest(oldPassword, newPassword))
+            val res = api.changePassword(
+                ChangePasswordRequest(
+                    oldPassword = oldPassword,
+                    newPassword = newPassword,
+                    currentRefreshToken = _uiState.value.session?.refreshToken
+                )
+            )
             _uiState.update { it.copy(isLoading = false) }
             when (res) {
                 is ApiResult.Success -> {
@@ -1145,6 +1203,9 @@ class YouChatAppState {
             saveDraft(conversationId, "")
             _uiState.update { it.copy(replyingToMessage = null) }
         }
+        if (_uiState.value.session?.needsProactiveRefresh(currentTimeMillis()) == true) {
+            scope.launch { api.ensureValidAccessToken() }
+        }
         scope.launch { dispatchOutboxRequest(uid, req, conversationId, optimistic) }
     }
 
@@ -1270,6 +1331,9 @@ class YouChatAppState {
 
     private fun sendPickedMediaMessage(conversationId: String, kind: String, media: PickedMedia) {
         val uid = _uiState.value.session?.uid ?: return
+        if (_uiState.value.session?.needsProactiveRefresh(currentTimeMillis()) == true) {
+            scope.launch { api.ensureValidAccessToken() }
+        }
         scope.launch {
             _uiState.update { it.copy(uploadingMedia = true) }
             val thumbBytes = media.thumbnailBytes ?: if (kind == "IMAGE") createImageThumbnail(media.bytes, 360) else null
@@ -1390,15 +1454,21 @@ class YouChatAppState {
             return
         }
         val rawUrl = message.mediaUrl ?: return
-        val fullUrl = api.resolveUrl(rawUrl)
-        val hdrs = api.authHeadersFor(fullUrl)
-        mediaController.playAudio(id, fullUrl, hdrs)
+        scope.launch {
+            api.ensureValidAccessToken()
+            val fullUrl = api.resolveUrl(rawUrl)
+            val hdrs = api.authHeadersFor(fullUrl)
+            mediaController.playAudio(id, fullUrl, hdrs)
+        }
     }
 
     fun openVideoMessage(message: ChatMessageDto) {
         val rawUrl = message.mediaUrl ?: return
-        val fullUrl = api.resolveUrl(rawUrl)
-        mediaController.openVideo(fullUrl, message.fileName ?: "video.mp4", api.authHeadersFor(fullUrl))
+        scope.launch {
+            api.ensureValidAccessToken()
+            val fullUrl = api.resolveUrl(rawUrl)
+            mediaController.openVideo(fullUrl, message.fileName ?: "video.mp4", api.authHeadersFor(fullUrl))
+        }
     }
 
     fun openFileMessage(message: ChatMessageDto) {

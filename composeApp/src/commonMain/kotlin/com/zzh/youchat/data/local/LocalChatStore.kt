@@ -6,6 +6,7 @@ import com.zzh.youchat.data.model.ContactDto
 import com.zzh.youchat.data.model.ConversationDto
 import com.zzh.youchat.data.model.PushSettingsDto
 import com.zzh.youchat.platform.KeyValueStore
+import com.zzh.youchat.platform.generateClientMsgId
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -20,8 +21,17 @@ class LocalChatStore(private val kv: KeyValueStore) {
         const val DEFAULT_SERVER_URL = "https://youchat-im.cloud.run"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_SESSION = "auth_session"
+        private const val KEY_DEVICE_ID = "client_device_id"
         private const val KEY_LAST_PUSH_TOKEN = "last_push_token"
         private const val PREFIX_USER = "user_cache_"
+    }
+
+    fun getOrCreateDeviceId(): String {
+        val existing = kv.getString(KEY_DEVICE_ID)?.trim()
+        if (!existing.isNullOrBlank()) return existing
+        val generated = generateClientMsgId()
+        kv.putString(KEY_DEVICE_ID, generated)
+        return generated
     }
 
     fun getServerUrl(): String {

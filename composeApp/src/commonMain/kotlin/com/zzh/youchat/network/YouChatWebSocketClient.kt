@@ -13,6 +13,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
@@ -50,13 +51,15 @@ class YouChatWebSocketClient(
     private val httpClient: HttpClient,
     private val json: Json,
     private val baseUrlProvider: () -> String,
-    private val tokenProvider: () -> String?
+    private val tokenProvider: suspend (forceRefresh: Boolean, failedToken: String?) -> String?
 ) {
     private val _connectionState = MutableStateFlow(WsConnectionState.DISCONNECTED)
     val connectionState: StateFlow<WsConnectionState> = _connectionState.asStateFlow()
 
     private val _events = MutableSharedFlow<WsEvent>(extraBufferCapacity = 128)
     val events: SharedFlow<WsEvent> = _events.asSharedFlow()
+
+    private val reconnectSignal = Channel<Unit>(Channel.CONFLATED)
 
     private var connectionJob: Job? = null
     private var activeSession: DefaultClientWebSocketSession? = null
@@ -73,24 +76,34 @@ class YouChatWebSocketClient(
         }
     }
 
+    fun reconnectIfDisconnected() {
+        if (_connectionState.value != WsConnectionState.CONNECTED) {
+            reconnectSignal.trySend(Unit)
+        }
+    }
+
     fun start(scope: CoroutineScope) {
         stop()
         connectionJob = scope.launch(Dispatchers.Default) {
             var backoffMs = 1_000L
+            var refreshedAfterFailure = false
             while (isActive) {
-                val token = tokenProvider()
+                val token = tokenProvider(false, null)
                 if (token.isNullOrBlank()) {
                     _connectionState.value = WsConnectionState.DISCONNECTED
-                    delay(2_000L)
+                    withTimeoutOrNull(2_000L) { reconnectSignal.receive() }
                     continue
                 }
                 val wsUrl = buildWsUrl(baseUrlProvider())
                 _connectionState.value = WsConnectionState.CONNECTING
+                var connectedInAttempt = false
                 try {
                     httpClient.webSocket(
                         urlString = wsUrl,
                         request = { header(HttpHeaders.Authorization, "Bearer $token") }
                     ) {
+                        connectedInAttempt = true
+                        refreshedAfterFailure = false
                         activeSession = this
                         backoffMs = 1_000L
                         _connectionState.value = WsConnectionState.CONNECTED
@@ -118,12 +131,29 @@ class YouChatWebSocketClient(
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: Exception) {
-                    // Retry with exponential backoff
+                    // Retry with token refresh or exponential backoff
                 }
                 _connectionState.value = WsConnectionState.DISCONNECTED
                 if (!isActive) break
-                delay(backoffMs)
-                backoffMs = (backoffMs * 2L).coerceAtMost(30_000L)
+                if (!connectedInAttempt && !refreshedAfterFailure) {
+                    refreshedAfterFailure = true
+                    val refreshed = tokenProvider(true, token)
+                    if (!refreshed.isNullOrBlank() && refreshed != token) {
+                        backoffMs = 1_000L
+                        refreshedAfterFailure = false
+                        continue
+                    }
+                }
+                val woken = withTimeoutOrNull(backoffMs) { reconnectSignal.receive() } != null
+                if (woken) {
+                    backoffMs = 1_000L
+                    refreshedAfterFailure = false
+                } else {
+                    backoffMs = (backoffMs * 2L).coerceAtMost(30_000L)
+                    if (backoffMs >= 16_000L) {
+                        refreshedAfterFailure = false
+                    }
+                }
             }
         }
     }

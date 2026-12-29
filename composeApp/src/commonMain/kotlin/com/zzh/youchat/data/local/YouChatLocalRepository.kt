@@ -26,6 +26,7 @@ class YouChatLocalRepository(
     }
 
     // --- Key-Value preferences (auth, serverUrl, push settings/token) ---
+    fun getOrCreateDeviceId(): String = kvStore.getOrCreateDeviceId()
     fun getServerUrl(): String = kvStore.getServerUrl()
     fun saveServerUrl(url: String) = kvStore.saveServerUrl(url)
     fun getSession(): AuthSessionDto? = kvStore.getSession()
