@@ -47,6 +47,7 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.core.ktx)
+            implementation(libs.androidx.fragment)
             implementation(libs.firebase.messaging)
             implementation(libs.ktor.client.okhttp)
             implementation(libs.kotlinx.coroutines.android)
