@@ -1,23 +1,33 @@
 package com.zzh.youchat.ui.screen
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.zzh.youchat.state.YouChatUiState
 import com.zzh.youchat.ui.components.AppIcons
 import com.zzh.youchat.ui.components.CaptchaImageBox
+import com.zzh.youchat.ui.components.SectionCard
+import com.zzh.youchat.ui.components.YouChatPrimaryButton
+import com.zzh.youchat.ui.components.YouChatTextField
+import com.zzh.youchat.ui.components.YouChatTopBar
+import com.zzh.youchat.ui.theme.YouChatTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RegisterScreen(
     state: YouChatUiState,
@@ -25,6 +35,7 @@ fun RegisterScreen(
     onRefreshCaptcha: () -> Unit,
     onRegister: (email: String, nickName: String, password: String, captchaCode: String) -> Unit
 ) {
+    val colors = YouChatTheme.colors
     var email by remember { mutableStateOf("") }
     var nickName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -32,6 +43,7 @@ fun RegisterScreen(
     var captchaCode by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
+    val passwordTooShort = password.isNotEmpty() && password.length < 8
     val passwordMismatch = confirmPassword.isNotEmpty() && password != confirmPassword
     val canSubmit = !state.isLoading &&
         email.contains("@") &&
@@ -44,116 +56,179 @@ fun RegisterScreen(
         onRefreshCaptcha()
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("注册账号") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(AppIcons.ArrowBack, contentDescription = "返回")
-                    }
-                }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+    ) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(260.dp)) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        colors.accent.copy(alpha = if (colors.isDark) 0.14f else 0.09f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.25f, 0f),
+                    radius = size.width * 0.78f
+                ),
+                radius = size.width * 0.78f,
+                center = Offset(size.width * 0.25f, 0f)
             )
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-                .imePadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it.trim() },
-                label = { Text("邮箱") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            YouChatTopBar(
+                title = "",
+                onBack = onBack,
+                containerColor = Color.Transparent,
+                showDivider = false
             )
-            OutlinedTextField(
-                value = nickName,
-                onValueChange = { nickName = it },
-                label = { Text("昵称") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("密码（至少 8 位）") },
-                singleLine = true,
-                isError = password.isNotEmpty() && password.length < 8,
-                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                        Icon(
-                            if (passwordVisible) AppIcons.VisibilityOff else AppIcons.Visibility,
-                            contentDescription = "显示或隐藏密码"
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 22.dp)
+                    .padding(bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+                    Text(
+                        text = "创建账号",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = colors.textPrimary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "只需一步，即刻开启连接",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
+                    )
+                }
+
+                Spacer(Modifier.height(22.dp))
+                SectionCard(cornerRadius = 22.dp) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        YouChatTextField(
+                            value = email,
+                            onValueChange = { email = it.trim() },
+                            label = "邮箱",
+                            placeholder = "name@example.com",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            singleLine = true
+                        )
+                        YouChatTextField(
+                            value = nickName,
+                            onValueChange = { nickName = it },
+                            label = "昵称",
+                            placeholder = "设置你的显示昵称",
+                            singleLine = true
+                        )
+                        YouChatTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = "密码",
+                            placeholder = "至少 8 位字符",
+                            singleLine = true,
+                            isError = passwordTooShort,
+                            supportingText = if (passwordTooShort) "密码长度至少需要 8 位" else null,
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            trailingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clickable { passwordVisible = !passwordVisible },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) AppIcons.VisibilityOff else AppIcons.Visibility,
+                                        contentDescription = "显示或隐藏密码",
+                                        tint = colors.textTertiary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        )
+                        YouChatTextField(
+                            value = confirmPassword,
+                            onValueChange = { confirmPassword = it },
+                            label = "确认密码",
+                            placeholder = "再次输入密码",
+                            singleLine = true,
+                            isError = passwordMismatch,
+                            supportingText = if (passwordMismatch) "两次输入的密码不一致" else null,
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                        )
+                        Column {
+                            Text(
+                                text = "验证码",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(start = 2.dp, bottom = 6.dp)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                YouChatTextField(
+                                    value = captchaCode,
+                                    onValueChange = { captchaCode = it.trim() },
+                                    placeholder = "输入右侧字符",
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                CaptchaImageBox(
+                                    captcha = state.captcha,
+                                    onRefresh = {
+                                        captchaCode = ""
+                                        onRefreshCaptcha()
+                                    },
+                                    modifier = Modifier.width(124.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+                        YouChatPrimaryButton(
+                            text = "完成注册",
+                            loading = state.isLoading,
+                            enabled = canSubmit,
+                            height = 50.dp,
+                            onClick = { onRegister(email, nickName, password, captchaCode) },
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = confirmPassword,
-                onValueChange = { confirmPassword = it },
-                label = { Text("确认密码") },
-                singleLine = true,
-                isError = passwordMismatch,
-                supportingText = if (passwordMismatch) {
-                    { Text("两次输入的密码不一致") }
-                } else null,
-                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = captchaCode,
-                    onValueChange = { captchaCode = it.trim() },
-                    label = { Text("验证码") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                CaptchaImageBox(
-                    captcha = state.captcha,
-                    onRefresh = {
-                        captchaCode = ""
-                        onRefreshCaptcha()
-                    },
-                    modifier = Modifier.width(142.dp).padding(top = 6.dp)
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = { onRegister(email, nickName, password, captchaCode) },
-                enabled = canSubmit,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) {
-                if (state.isLoading) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary
+                }
+
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "已有账号？",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
                     )
-                } else {
-                    Text("完成注册", fontSize = 16.sp)
+                    Text(
+                        text = "返回登录",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accent,
+                        modifier = Modifier
+                            .clickable { onBack() }
+                            .padding(vertical = 4.dp, horizontal = 2.dp)
+                    )
                 }
             }
-            Text(
-                text = "已有账号？返回登录",
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(top = 8.dp)
-                    .clickable { onBack() }
-            )
         }
     }
 }

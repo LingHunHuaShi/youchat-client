@@ -1,15 +1,26 @@
 package com.zzh.youchat.ui.screen
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.zzh.youchat.state.YouChatUiState
 import com.zzh.youchat.ui.components.AppIcons
+import com.zzh.youchat.ui.components.BrandLogoMark
+import com.zzh.youchat.ui.components.ConfirmDialog
+import com.zzh.youchat.ui.components.HairlineDivider
+import com.zzh.youchat.ui.components.SectionCard
+import com.zzh.youchat.ui.components.SectionHeader
 import com.zzh.youchat.ui.components.ServerAddressDialog
+import com.zzh.youchat.ui.components.SettingsRow
+import com.zzh.youchat.ui.components.YouChatTopBar
+import com.zzh.youchat.ui.theme.YouChatTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     state: YouChatUiState,
@@ -18,86 +29,84 @@ fun SettingsScreen(
     onUpdateServer: (String) -> Unit,
     onClearCache: () -> Unit
 ) {
+    val colors = YouChatTheme.colors
     var showServerDialog by remember { mutableStateOf(false) }
+    var showClearCacheConfirm by remember { mutableStateOf(false) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("设置") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(AppIcons.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+    ) {
+        YouChatTopBar(title = "设置", onBack = onBack)
+
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .weight(1f)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text("通知与推送设置", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = if (state.pushSettings.enabled) "已开启消息推送提醒" else "已暂停消息推送提醒",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            Column {
+                SectionHeader("偏好设置")
+                Spacer(Modifier.height(4.dp))
+                SectionCard {
+                    SettingsRow(
+                        title = "通知与推送",
+                        subtitle = if (state.pushSettings.enabled) "已开启消息推送提醒" else "已暂停消息推送提醒",
+                        icon = AppIcons.NotificationsActive,
+                        iconTint = colors.warning,
+                        iconBg = colors.warningSoft,
+                        value = if (state.pushSettings.enabled) "已开启" else "已关闭",
+                        onClick = onOpenNotificationSettings
                     )
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(onClick = onOpenNotificationSettings) {
-                        Text("管理通知")
-                    }
                 }
             }
 
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text("服务器地址", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = state.serverUrl,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            Column {
+                SectionHeader("网络与存储")
+                Spacer(Modifier.height(4.dp))
+                SectionCard {
+                    SettingsRow(
+                        title = "服务器地址",
+                        subtitle = state.serverUrl,
+                        icon = AppIcons.Cloud,
+                        iconTint = colors.accent,
+                        iconBg = colors.accentSoft,
+                        onClick = { showServerDialog = true }
                     )
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(onClick = { showServerDialog = true }) {
-                        Text("修改服务器")
-                    }
+                    HairlineDivider(startIndent = 62.dp)
+                    SettingsRow(
+                        title = "清理本地缓存",
+                        subtitle = "清除本地聊天记录与联系人缓存，云端不受影响",
+                        icon = AppIcons.DeleteOutline,
+                        iconTint = colors.danger,
+                        iconBg = colors.dangerSoft,
+                        onClick = { showClearCacheConfirm = true }
+                    )
                 }
             }
 
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text("本地缓存", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "清理本地缓存的聊天记录和联系人（云端 Firestore 数据不受影响）",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(onClick = onClearCache) {
-                        Text("清理缓存")
-                    }
-                }
+            Spacer(Modifier.height(24.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BrandLogoMark(size = 44.dp)
+                Text(
+                    text = "YouChat v1.1.0",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textSecondary
+                )
+                Text(
+                    text = "Kotlin Multiplatform · Compose Multiplatform",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textTertiary
+                )
             }
-
-            Text(
-                text = "YouChat Client v1.0.0 (KMP / Compose Multiplatform)",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 
@@ -108,6 +117,20 @@ fun SettingsScreen(
             onConfirm = {
                 onUpdateServer(it)
                 showServerDialog = false
+            }
+        )
+    }
+
+    if (showClearCacheConfirm) {
+        ConfirmDialog(
+            title = "清理本地缓存",
+            message = "将清理本机缓存的聊天记录与联系人信息，云端 Firestore 数据不会受到影响。",
+            confirmText = "立即清理",
+            isDestructive = true,
+            onDismiss = { showClearCacheConfirm = false },
+            onConfirm = {
+                showClearCacheConfirm = false
+                onClearCache()
             }
         )
     }

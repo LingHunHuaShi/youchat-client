@@ -1,15 +1,26 @@
 package com.zzh.youchat.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.zzh.youchat.platform.NotificationTapTarget
+import com.zzh.youchat.platform.PlatformBackHandler
 import com.zzh.youchat.state.YouChatAppState
+import com.zzh.youchat.ui.components.YouChatToast
 import com.zzh.youchat.ui.screen.*
 import com.zzh.youchat.ui.theme.YouChatTheme
+import kotlinx.coroutines.delay
 
 sealed interface Screen {
     data object Login : Screen
@@ -25,7 +36,7 @@ sealed interface Screen {
     data class MergedForwardDetail(val backConversationId: String, val title: String, val itemsJson: String) : Screen
     data object ProfileEdit : Screen
     data object Settings : Screen
-    data object NotificationSettings : Screen
+    data class NotificationSettings(val fromSettings: Boolean = false) : Screen
 }
 
 @Composable
@@ -33,14 +44,30 @@ fun YouChatApp() {
     val appState = remember { YouChatAppState() }
     val state by appState.uiState.collectAsState()
     val pendingTap by appState.pendingNotificationTap.collectAsState()
-    val snackbarHostState = remember { SnackbarHostState() }
 
     var currentScreen by remember {
         mutableStateOf<Screen>(if (state.isLoggedIn) Screen.Main else Screen.Login)
     }
+    var mainTab by remember { mutableIntStateOf(0) }
+    var isNavigatingBack by remember { mutableStateOf(false) }
+
+    var activeToastMessage by remember { mutableStateOf<String?>(null) }
+    var activeToastIsError by remember { mutableStateOf(false) }
+
+    fun navigateTo(target: Screen) {
+        isNavigatingBack = false
+        currentScreen = target
+    }
+
+    fun navigateBack(target: Screen) {
+        isNavigatingBack = true
+        currentScreen = target
+    }
 
     LaunchedEffect(state.isLoggedIn) {
         if (!state.isLoggedIn && currentScreen !is Screen.Login && currentScreen !is Screen.Register) {
+            isNavigatingBack = true
+            mainTab = 0
             currentScreen = Screen.Login
         }
     }
@@ -51,61 +78,115 @@ fun YouChatApp() {
         when (target) {
             is NotificationTapTarget.Conversation -> {
                 appState.openConversation(target.conversationId)
-                currentScreen = Screen.ChatDetail(target.conversationId)
+                navigateTo(Screen.ChatDetail(target.conversationId))
             }
             is NotificationTapTarget.FriendRequests -> {
                 appState.closeConversation()
                 appState.refreshApplies()
-                currentScreen = Screen.FriendRequests
+                mainTab = 1
+                navigateTo(Screen.FriendRequests)
             }
         }
         appState.consumeNotificationTap()
     }
 
     LaunchedEffect(state.errorMessage, state.infoMessage) {
-        val msg = state.errorMessage ?: state.infoMessage
+        val err = state.errorMessage
+        val info = state.infoMessage
+        val msg = err ?: info
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
+            activeToastIsError = !err.isNullOrBlank()
+            activeToastMessage = msg
             appState.clearBanners()
+            delay(2600L)
+            if (activeToastMessage == msg) {
+                activeToastMessage = null
+            }
+        }
+    }
+
+    PlatformBackHandler(
+        enabled = currentScreen !is Screen.Main &&
+            currentScreen !is Screen.Login &&
+            currentScreen !is Screen.ChatDetail
+    ) {
+        when (val screen = currentScreen) {
+            is Screen.Register -> navigateBack(Screen.Login)
+            is Screen.GroupDetail -> {
+                val cid = "group_${screen.gid}"
+                if (state.activeConversationId == cid) {
+                    navigateBack(Screen.ChatDetail(cid))
+                } else {
+                    navigateBack(Screen.Main)
+                }
+            }
+            is Screen.MergedForwardDetail -> navigateBack(Screen.ChatDetail(screen.backConversationId))
+            is Screen.NotificationSettings -> navigateBack(if (screen.fromSettings) Screen.Settings else Screen.Main)
+            else -> navigateBack(Screen.Main)
         }
     }
 
     YouChatTheme {
-        Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            modifier = Modifier.fillMaxSize()
-        ) { outerPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(outerPadding)) {
-                when (val screen = currentScreen) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(YouChatTheme.colors.canvas)
+        ) {
+            AnimatedContent(
+                targetState = currentScreen,
+                transitionSpec = {
+                    val isRootSwitch =
+                        (initialState is Screen.Login && targetState is Screen.Main) ||
+                            (initialState is Screen.Main && targetState is Screen.Login)
+                    if (isRootSwitch) {
+                        fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                    } else if (isNavigatingBack) {
+                        (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 4 } +
+                            fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it } +
+                                fadeOut(tween(160)))
+                    } else {
+                        (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it } +
+                            fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 4 } +
+                                fadeOut(tween(160)))
+                    }
+                },
+                label = "screen_transition"
+            ) { screen ->
+                when (screen) {
                     is Screen.Login -> LoginScreen(
                         state = state,
                         onRefreshCaptcha = appState::fetchCaptcha,
                         onLogin = { email, pwd, cap ->
                             appState.login(email, pwd, cap) {
-                                currentScreen = Screen.Main
+                                mainTab = 0
+                                navigateTo(Screen.Main)
                             }
                         },
-                        onNavigateRegister = { currentScreen = Screen.Register },
+                        onNavigateRegister = { navigateTo(Screen.Register) },
                         onUpdateServer = appState::updateServerUrl
                     )
 
                     is Screen.Register -> RegisterScreen(
                         state = state,
-                        onBack = { currentScreen = Screen.Login },
+                        onBack = { navigateBack(Screen.Login) },
                         onRefreshCaptcha = appState::fetchCaptcha,
                         onRegister = { email, nick, pwd, cap ->
                             appState.register(email, nick, pwd, cap) {
-                                currentScreen = Screen.Login
+                                navigateBack(Screen.Login)
                             }
                         }
                     )
 
                     is Screen.Main -> MainScreen(
                         state = state,
+                        selectedTab = mainTab,
+                        onSelectTab = { mainTab = it },
                         onRefreshAll = appState::refreshAll,
                         onOpenConversation = { cid ->
                             appState.openConversation(cid)
-                            currentScreen = Screen.ChatDetail(cid)
+                            navigateTo(Screen.ChatDetail(cid))
                         },
                         onSearchMessages = { q -> appState.searchLocalMessages(q, conversationId = null) },
                         onTogglePin = appState::togglePinConversation,
@@ -114,24 +195,25 @@ fun YouChatApp() {
                         onDeleteConversation = { cid -> appState.deleteConversation(cid, clearHistory = false) },
                         onStartChatWithFriend = { peerUid ->
                             appState.openDirectChat(peerUid) { cid ->
-                                currentScreen = Screen.ChatDetail(cid)
+                                navigateTo(Screen.ChatDetail(cid))
                             }
                         },
                         onUpdateContactMeta = appState::updateContactMeta,
                         onBlockUser = appState::blockUser,
                         onDeleteFriend = appState::deleteFriend,
-                        onNavigateAddFriend = { currentScreen = Screen.AddFriend },
-                        onNavigateFriendRequests = { currentScreen = Screen.FriendRequests },
-                        onNavigateCreateGroup = { currentScreen = Screen.CreateGroup },
-                        onNavigateGroupSearch = { currentScreen = Screen.GroupSearch },
-                        onNavigateGroupDetail = { gid -> currentScreen = Screen.GroupDetail(gid) },
-                        onNavigateBlacklist = { currentScreen = Screen.Blacklist },
-                        onNavigateProfileEdit = { currentScreen = Screen.ProfileEdit },
-                        onNavigateNotificationSettings = { currentScreen = Screen.NotificationSettings },
-                        onNavigateSettings = { currentScreen = Screen.Settings },
+                        onNavigateAddFriend = { navigateTo(Screen.AddFriend) },
+                        onNavigateFriendRequests = { navigateTo(Screen.FriendRequests) },
+                        onNavigateCreateGroup = { navigateTo(Screen.CreateGroup) },
+                        onNavigateGroupSearch = { navigateTo(Screen.GroupSearch) },
+                        onNavigateGroupDetail = { gid -> navigateTo(Screen.GroupDetail(gid)) },
+                        onNavigateBlacklist = { navigateTo(Screen.Blacklist) },
+                        onNavigateProfileEdit = { navigateTo(Screen.ProfileEdit) },
+                        onNavigateNotificationSettings = { navigateTo(Screen.NotificationSettings(fromSettings = false)) },
+                        onNavigateSettings = { navigateTo(Screen.Settings) },
                         onLogout = {
                             appState.logout {
-                                currentScreen = Screen.Login
+                                mainTab = 0
+                                navigateBack(Screen.Login)
                             }
                         }
                     )
@@ -141,10 +223,10 @@ fun YouChatApp() {
                         state = state,
                         onBack = {
                             appState.closeConversation()
-                            currentScreen = Screen.Main
+                            navigateBack(Screen.Main)
                         },
                         onToggleMute = { appState.toggleConversationMute(screen.conversationId) },
-                        onOpenGroupDetail = { gid -> currentScreen = Screen.GroupDetail(gid) },
+                        onOpenGroupDetail = { gid -> navigateTo(Screen.GroupDetail(gid)) },
                         onClearHistory = { appState.clearConversationHistory(screen.conversationId) },
                         onSearchInChat = { q -> appState.searchLocalMessages(q, conversationId = screen.conversationId) },
                         onLoadOlder = { appState.loadOlderMessages(screen.conversationId) },
@@ -177,7 +259,7 @@ fun YouChatApp() {
                             appState.forwardMessages(mode, screen.conversationId, msgIds, targetIds, title)
                         },
                         onOpenMergedForward = { title, json ->
-                            currentScreen = Screen.MergedForwardDetail(screen.conversationId, title, json)
+                            navigateTo(Screen.MergedForwardDetail(screen.conversationId, title, json))
                         },
                         onLoadReaders = { seq -> appState.loadMessageReaders(screen.conversationId, seq) },
                         onDismissReaders = appState::dismissMessageReaders
@@ -185,26 +267,26 @@ fun YouChatApp() {
 
                     is Screen.AddFriend -> AddFriendScreen(
                         state = state,
-                        onBack = { currentScreen = Screen.Main },
+                        onBack = { navigateBack(Screen.Main) },
                         onSearch = appState::searchUsers,
                         onApply = appState::applyFriend
                     )
 
                     is Screen.FriendRequests -> FriendRequestsScreen(
                         state = state,
-                        onBack = { currentScreen = Screen.Main },
+                        onBack = { navigateBack(Screen.Main) },
                         onRefresh = appState::refreshApplies,
                         onHandle = appState::handleApply
                     )
 
                     is Screen.CreateGroup -> CreateGroupScreen(
                         state = state,
-                        onBack = { currentScreen = Screen.Main },
+                        onBack = { navigateBack(Screen.Main) },
                         onCreate = { name, notice, approval, memberUids ->
                             appState.createGroup(name, notice, approval, memberUids) { created ->
                                 val cid = created.conversationId.ifBlank { "group_${created.gid}" }
                                 appState.openConversation(cid)
-                                currentScreen = Screen.ChatDetail(cid)
+                                navigateTo(Screen.ChatDetail(cid))
                             }
                         }
                     )
@@ -216,9 +298,9 @@ fun YouChatApp() {
                         onBack = {
                             val cid = "group_${screen.gid}"
                             if (state.activeConversationId == cid) {
-                                currentScreen = Screen.ChatDetail(cid)
+                                navigateBack(Screen.ChatDetail(cid))
                             } else {
-                                currentScreen = Screen.Main
+                                navigateBack(Screen.Main)
                             }
                         },
                         onRefresh = { appState.loadGroupDetail(screen.gid) },
@@ -234,27 +316,27 @@ fun YouChatApp() {
                         onLeaveGroup = {
                             appState.leaveGroup(screen.gid) {
                                 appState.closeConversation()
-                                currentScreen = Screen.Main
+                                navigateBack(Screen.Main)
                             }
                         },
                         onDissolveGroup = {
                             appState.dissolveGroup(screen.gid) {
                                 appState.closeConversation()
-                                currentScreen = Screen.Main
+                                navigateBack(Screen.Main)
                             }
                         }
                     )
 
                     is Screen.GroupSearch -> GroupSearchScreen(
                         state = state,
-                        onBack = { currentScreen = Screen.Main },
+                        onBack = { navigateBack(Screen.Main) },
                         onSearch = appState::searchGroups,
                         onJoinGroup = appState::requestJoinGroup
                     )
 
                     is Screen.Blacklist -> BlacklistScreen(
                         state = state,
-                        onBack = { currentScreen = Screen.Main },
+                        onBack = { navigateBack(Screen.Main) },
                         onRefresh = appState::refreshBlacklist,
                         onUnblock = appState::unblockUser
                     )
@@ -262,24 +344,24 @@ fun YouChatApp() {
                     is Screen.MergedForwardDetail -> MergedForwardDetailScreen(
                         title = screen.title,
                         itemsJson = screen.itemsJson,
-                        onBack = { currentScreen = Screen.ChatDetail(screen.backConversationId) }
+                        onBack = { navigateBack(Screen.ChatDetail(screen.backConversationId)) }
                     )
 
                     is Screen.ProfileEdit -> ProfileEditScreen(
                         state = state,
                         mediaController = appState.mediaController,
-                        onBack = { currentScreen = Screen.Main },
+                        onBack = { navigateBack(Screen.Main) },
                         onUploadAvatar = appState::uploadUserAvatar,
                         onSaveProfile = appState::updateProfile,
                         onChangePassword = { oldP, newP ->
-                            appState.changePassword(oldP, newP) { currentScreen = Screen.Main }
+                            appState.changePassword(oldP, newP) { navigateBack(Screen.Main) }
                         }
                     )
 
                     is Screen.Settings -> SettingsScreen(
                         state = state,
-                        onBack = { currentScreen = Screen.Main },
-                        onOpenNotificationSettings = { currentScreen = Screen.NotificationSettings },
+                        onBack = { navigateBack(Screen.Main) },
+                        onOpenNotificationSettings = { navigateTo(Screen.NotificationSettings(fromSettings = true)) },
                         onUpdateServer = appState::updateServerUrl,
                         onClearCache = appState::clearLocalCache
                     )
@@ -288,7 +370,7 @@ fun YouChatApp() {
                         state = state,
                         pushProviderName = appState.pushProviderName,
                         platformName = appState.platformName,
-                        onBack = { currentScreen = Screen.Main },
+                        onBack = { navigateBack(if (screen.fromSettings) Screen.Settings else Screen.Main) },
                         onRequestPermission = appState::requestNotificationPermission,
                         onOpenSystemSettings = appState::openSystemNotificationSettings,
                         onRefreshRegistration = appState::refreshPushRegistration,
@@ -297,6 +379,17 @@ fun YouChatApp() {
                         onSendTestPush = appState::sendTestPush
                     )
                 }
+            }
+
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                YouChatToast(
+                    message = activeToastMessage,
+                    isError = activeToastIsError,
+                    onDismiss = { activeToastMessage = null }
+                )
             }
         }
     }

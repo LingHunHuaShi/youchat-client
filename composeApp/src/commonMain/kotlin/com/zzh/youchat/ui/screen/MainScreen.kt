@@ -1,17 +1,30 @@
 package com.zzh.youchat.ui.screen
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.zzh.youchat.network.WsConnectionState
 import com.zzh.youchat.state.YouChatUiState
 import com.zzh.youchat.ui.components.AppIcons
+import com.zzh.youchat.ui.components.HairlineDivider
+import com.zzh.youchat.ui.components.YouChatBottomBar
+import com.zzh.youchat.ui.components.YouChatIconButton
+import com.zzh.youchat.ui.components.YouChatMainHeader
+import com.zzh.youchat.ui.theme.YouChatTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     state: YouChatUiState,
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
     onRefreshAll: () -> Unit,
     onOpenConversation: (String) -> Unit,
     onSearchMessages: (String) -> Unit,
@@ -34,106 +47,122 @@ fun MainScreen(
     onNavigateSettings: () -> Unit,
     onLogout: () -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val colors = YouChatTheme.colors
     var showAddMenu by remember { mutableStateOf(false) }
 
-    val titles = listOf("聊天", "通讯录", "我的")
+    val titles = listOf("消息", "通讯录", "我的")
+    val connDotColor = when (state.wsState) {
+        WsConnectionState.CONNECTED -> colors.online
+        WsConnectionState.CONNECTING -> colors.warning
+        WsConnectionState.DISCONNECTED -> colors.danger
+    }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(titles[selectedTab]) },
-                actions = {
-                    if (selectedTab != 2) {
-                        IconButton(onClick = onRefreshAll) {
-                            Icon(AppIcons.Refresh, contentDescription = "刷新")
-                        }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+    ) {
+        YouChatMainHeader(
+            title = titles[selectedTab],
+            subtitleSlot = {
+                if (selectedTab == 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(connDotColor)
+                    )
+                }
+            },
+            actions = {
+                when (selectedTab) {
+                    0 -> {
+                        YouChatIconButton(
+                            icon = AppIcons.Refresh,
+                            contentDescription = "刷新",
+                            onClick = onRefreshAll,
+                            containerColor = colors.surface,
+                            contentColor = colors.textSecondary
+                        )
                         Box {
-                            IconButton(onClick = { showAddMenu = true }) {
-                                Icon(AppIcons.Add, contentDescription = "更多操作")
-                            }
-                            DropdownMenu(
-                                expanded = showAddMenu,
-                                onDismissRequest = { showAddMenu = false }
+                            YouChatIconButton(
+                                icon = AppIcons.Add,
+                                contentDescription = "更多操作",
+                                onClick = { showAddMenu = true },
+                                containerColor = colors.accent,
+                                contentColor = colors.onAccent
+                            )
+                            MaterialTheme(
+                                shapes = MaterialTheme.shapes.copy(extraSmall = RoundedCornerShape(16.dp))
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text("添加好友") },
-                                    leadingIcon = { Icon(AppIcons.PersonAdd, contentDescription = null) },
-                                    onClick = { showAddMenu = false; onNavigateAddFriend() }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("发起群聊") },
-                                    leadingIcon = { Icon(AppIcons.Group, contentDescription = null) },
-                                    onClick = { showAddMenu = false; onNavigateCreateGroup() }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("搜索群聊") },
-                                    leadingIcon = { Icon(AppIcons.Search, contentDescription = null) },
-                                    onClick = { showAddMenu = false; onNavigateGroupSearch() }
-                                )
+                                DropdownMenu(
+                                    expanded = showAddMenu,
+                                    onDismissRequest = { showAddMenu = false },
+                                    containerColor = colors.surface
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("添加好友", color = colors.textPrimary) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.PersonAdd, contentDescription = null, tint = colors.accent)
+                                        },
+                                        onClick = { showAddMenu = false; onNavigateAddFriend() }
+                                    )
+                                    HairlineDivider(startIndent = 12.dp, endIndent = 12.dp)
+                                    DropdownMenuItem(
+                                        text = { Text("发起群聊", color = colors.textPrimary) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.Group, contentDescription = null, tint = colors.accent)
+                                        },
+                                        onClick = { showAddMenu = false; onNavigateCreateGroup() }
+                                    )
+                                    HairlineDivider(startIndent = 12.dp, endIndent = 12.dp)
+                                    DropdownMenuItem(
+                                        text = { Text("搜索群聊", color = colors.textPrimary) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.Search, contentDescription = null, tint = colors.accent)
+                                        },
+                                        onClick = { showAddMenu = false; onNavigateGroupSearch() }
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            )
-        },
-        floatingActionButton = {
-            if (selectedTab == 0 || selectedTab == 1) {
-                FloatingActionButton(onClick = { if (selectedTab == 0) onNavigateCreateGroup() else onNavigateAddFriend() }) {
-                    Icon(
-                        if (selectedTab == 0) AppIcons.Group else AppIcons.PersonAdd,
-                        contentDescription = if (selectedTab == 0) "发起群聊" else "添加好友"
-                    )
+                    1 -> {
+                        YouChatIconButton(
+                            icon = AppIcons.PersonAdd,
+                            contentDescription = "添加好友",
+                            onClick = onNavigateAddFriend,
+                            containerColor = colors.surface,
+                            contentColor = colors.textPrimary
+                        )
+                        YouChatIconButton(
+                            icon = AppIcons.Group,
+                            contentDescription = "发起群聊",
+                            onClick = onNavigateCreateGroup,
+                            containerColor = colors.accentSoft,
+                            contentColor = colors.accent
+                        )
+                    }
+                    else -> {
+                        YouChatIconButton(
+                            icon = AppIcons.Settings,
+                            contentDescription = "设置",
+                            onClick = onNavigateSettings,
+                            containerColor = colors.surface,
+                            contentColor = colors.textPrimary
+                        )
+                    }
                 }
             }
-        },
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = {
-                        BadgedBox(
-                            badge = {
-                                if (state.totalUnread > 0) {
-                                    Badge {
-                                        Text(if (state.totalUnread > 99) "99+" else state.totalUnread.toString())
-                                    }
-                                }
-                            }
-                        ) {
-                            Icon(AppIcons.ChatBubbleOutline, contentDescription = "聊天")
-                        }
-                    },
-                    label = { Text("聊天") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = {
-                        BadgedBox(
-                            badge = {
-                                if (state.totalContactsBadge > 0) {
-                                    Badge { Text(state.totalContactsBadge.toString()) }
-                                }
-                            }
-                        ) {
-                            Icon(AppIcons.Contacts, contentDescription = "通讯录")
-                        }
-                    },
-                    label = { Text("通讯录") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(AppIcons.Person, contentDescription = "我的") },
-                    label = { Text("我的") }
-                )
-            }
-        }
-    ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding)) {
-            when (selectedTab) {
+        )
+
+        Crossfade(
+            targetState = selectedTab,
+            animationSpec = tween(160),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "main_tab_crossfade"
+        ) { tab ->
+            when (tab) {
                 0 -> ChatListTab(
                     state = state,
                     onOpenConversation = onOpenConversation,
@@ -157,7 +186,7 @@ fun MainScreen(
                     onBlockUser = onBlockUser,
                     onDeleteFriend = onDeleteFriend
                 )
-                2 -> MineTab(
+                else -> MineTab(
                     state = state,
                     onEditProfile = onNavigateProfileEdit,
                     onOpenNotificationSettings = onNavigateNotificationSettings,
@@ -166,5 +195,12 @@ fun MainScreen(
                 )
             }
         }
+
+        YouChatBottomBar(
+            selectedTab = selectedTab,
+            totalUnread = state.totalUnread,
+            totalContactsBadge = state.totalContactsBadge,
+            onSelectTab = onSelectTab
+        )
     }
 }

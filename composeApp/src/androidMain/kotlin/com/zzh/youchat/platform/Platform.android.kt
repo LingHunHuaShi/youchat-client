@@ -3,6 +3,7 @@ package com.zzh.youchat.platform
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.BitmapFactory
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import io.ktor.client.engine.HttpClientEngineFactory
@@ -52,3 +53,8 @@ actual fun decodeImageBitmap(bytes: ByteArray): ImageBitmap? {
 actual fun generateClientMsgId(): String = UUID.randomUUID().toString()
 
 actual fun currentTimeMillis(): Long = System.currentTimeMillis()
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
+}

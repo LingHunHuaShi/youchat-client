@@ -1,5 +1,6 @@
 package com.zzh.youchat.platform
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import io.ktor.client.engine.HttpClientEngineFactory
@@ -46,3 +47,6 @@ actual fun decodeImageBitmap(bytes: ByteArray): ImageBitmap? {
 actual fun generateClientMsgId(): String = NSUUID().UUIDString
 
 actual fun currentTimeMillis(): Long = Clock.System.now().toEpochMilliseconds()
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
