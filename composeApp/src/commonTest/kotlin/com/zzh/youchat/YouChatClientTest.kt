@@ -3,6 +3,8 @@ package com.zzh.youchat
 import com.zzh.youchat.data.local.LocalChatStore
 import com.zzh.youchat.data.model.ChatMessageDto
 import com.zzh.youchat.data.model.MessageSendStatus
+import com.zzh.youchat.data.model.PushSettingsDto
+import com.zzh.youchat.data.model.RegisterPushDeviceRequest
 import com.zzh.youchat.data.model.RegisterRequest
 import com.zzh.youchat.network.YouChatWebSocketClient
 import com.zzh.youchat.platform.KeyValueStore
@@ -10,6 +12,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private class InMemoryKvStore : KeyValueStore {
@@ -94,5 +98,41 @@ class YouChatClientTest {
         assertEquals(1L, loaded[0].seq)
         assertEquals(MessageSendStatus.SENT, loaded[0].localStatus)
         assertEquals(2L, loaded[1].seq)
+    }
+
+    @Test
+    fun pushDtosSerializeAndLocalStorePersistsPushSettingsAndToken() {
+        val req = RegisterPushDeviceRequest(
+            platform = "IOS",
+            provider = "APNS",
+            token = "abcdef0123456789",
+            apnsEnvironment = "sandbox"
+        )
+        val encodedReq = json.encodeToString(req)
+        assertTrue(encodedReq.contains("\"provider\":\"APNS\""))
+        assertTrue(encodedReq.contains("\"apnsEnvironment\":\"sandbox\""))
+
+        val store = LocalChatStore(InMemoryKvStore())
+        val settings = PushSettingsDto(
+            enabled = true,
+            showPreview = false,
+            sound = false,
+            friendRequest = true,
+            mutedConversationIds = listOf("conv_a", "conv_b"),
+            fcmConfigured = true,
+            apnsConfigured = false,
+            registeredDeviceCount = 2
+        )
+        store.savePushSettings("u1", settings)
+        val loadedSettings = store.loadPushSettings("u1")
+        assertEquals(true, loadedSettings?.enabled)
+        assertFalse(loadedSettings?.showPreview ?: true)
+        assertFalse(loadedSettings?.sound ?: true)
+        assertEquals(listOf("conv_a", "conv_b"), loadedSettings?.mutedConversationIds)
+
+        store.saveLastPushToken("FCM", "tok_xyz:123")
+        assertEquals("FCM" to "tok_xyz:123", store.getLastPushToken())
+        store.clearLastPushToken()
+        assertNull(store.getLastPushToken())
     }
 }

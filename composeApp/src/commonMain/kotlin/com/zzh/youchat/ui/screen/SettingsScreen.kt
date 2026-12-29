@@ -14,6 +14,7 @@ import com.zzh.youchat.ui.components.ServerAddressDialog
 fun SettingsScreen(
     state: YouChatUiState,
     onBack: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     onUpdateServer: (String) -> Unit,
     onClearCache: () -> Unit
 ) {
@@ -38,6 +39,24 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("通知与推送设置", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = if (state.pushSettings.enabled) "已开启消息推送提醒" else "已暂停消息推送提醒",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(onClick = onOpenNotificationSettings) {
+                        Text("管理通知")
+                    }
+                }
+            }
+
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),

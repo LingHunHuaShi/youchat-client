@@ -183,3 +183,66 @@ data class WsFrameDto(
     val requestId: String? = null,
     val payload: JsonElement? = null
 )
+
+@Serializable
+data class PushSettingsDto(
+    val enabled: Boolean = true,
+    val showPreview: Boolean = true,
+    val sound: Boolean = true,
+    val friendRequest: Boolean = true,
+    val mutedConversationIds: List<String> = emptyList(),
+    val updatedAt: Long = 0L,
+    val fcmConfigured: Boolean = false,
+    val apnsConfigured: Boolean = false,
+    val registeredDeviceCount: Int = 0
+)
+
+@Serializable
+data class UpdatePushSettingsRequest(
+    val enabled: Boolean? = null,
+    val showPreview: Boolean? = null,
+    val sound: Boolean? = null,
+    val friendRequest: Boolean? = null,
+    val mutedConversationIds: List<String>? = null
+)
+
+@Serializable
+data class MuteConversationRequest(
+    val muted: Boolean
+)
+
+@Serializable
+data class RegisterPushDeviceRequest(
+    val platform: String,
+    val provider: String,
+    val token: String,
+    val apnsEnvironment: String? = null,
+    val appVersion: String = "1.0.0",
+    val locale: String? = null
+)
+
+@Serializable
+data class UnregisterPushDeviceRequest(
+    val provider: String,
+    val token: String
+)
+
+@Serializable
+data class PushDeviceDto(
+    val deviceKey: String = "",
+    val platform: String = "",
+    val provider: String = "",
+    val apnsEnvironment: String? = null,
+    val updatedAt: Long = 0L,
+    val fcmConfigured: Boolean = false,
+    val apnsConfigured: Boolean = false
+)
+
+@Serializable
+data class PushTestResultDto(
+    val deviceCount: Int = 0,
+    val sentCount: Int = 0,
+    val failedCount: Int = 0,
+    val notConfiguredCount: Int = 0,
+    val details: List<String> = emptyList()
+)

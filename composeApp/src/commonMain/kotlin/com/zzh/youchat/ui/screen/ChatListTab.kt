@@ -80,6 +80,7 @@ fun ChatListTab(
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(filtered, key = { it.conversationId }) { conv ->
                     val name = conv.peer?.displayName ?: conv.peerUid ?: "会话"
+                    val isMuted = state.pushSettings.mutedConversationIds.contains(conv.conversationId)
                     val draft = state.draftsByConv[conv.conversationId].orEmpty()
                     val preview = when {
                         draft.isNotBlank() -> "[草稿] $draft"
@@ -101,13 +102,27 @@ fun ChatListTab(
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (isMuted) {
+                                    Icon(
+                                        imageVector = AppIcons.NotificationsOff,
+                                        contentDescription = "已免打扰",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = preview,
@@ -130,7 +145,10 @@ fun ChatListTab(
                                     modifier = Modifier
                                         .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
+                                        .background(
+                                            if (isMuted) MaterialTheme.colorScheme.outline
+                                            else MaterialTheme.colorScheme.primary
+                                        )
                                         .padding(horizontal = 6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {

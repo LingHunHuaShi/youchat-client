@@ -19,6 +19,7 @@ fun MainScreen(
     onNavigateAddFriend: () -> Unit,
     onNavigateFriendRequests: () -> Unit,
     onNavigateProfileEdit: () -> Unit,
+    onNavigateNotificationSettings: () -> Unit,
     onNavigateSettings: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -106,6 +107,7 @@ fun MainScreen(
                 2 -> MineTab(
                     state = state,
                     onEditProfile = onNavigateProfileEdit,
+                    onOpenNotificationSettings = onNavigateNotificationSettings,
                     onOpenSettings = onNavigateSettings,
                     onLogout = onLogout
                 )

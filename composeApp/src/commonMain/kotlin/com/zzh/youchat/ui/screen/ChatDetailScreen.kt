@@ -27,12 +27,14 @@ fun ChatDetailScreen(
     conversationId: String,
     state: YouChatUiState,
     onBack: () -> Unit,
+    onToggleMute: () -> Unit,
     onDraftChanged: (String) -> Unit,
     onSend: (String) -> Unit,
     onRetry: (ChatMessageDto) -> Unit
 ) {
     val conv = state.conversations.find { it.conversationId == conversationId }
     val peerName = conv?.peer?.displayName ?: conv?.peerUid ?: "聊天"
+    val isMuted = state.pushSettings.mutedConversationIds.contains(conversationId)
     val onlineText = when (conv?.peer?.online) {
         true -> "在线"
         false -> "离线"
@@ -58,9 +60,14 @@ fun ChatDetailScreen(
                 title = {
                     Column {
                         Text(peerName, style = MaterialTheme.typography.titleMedium)
-                        if (onlineText.isNotEmpty()) {
+                        val subtitle = when {
+                            isMuted && onlineText.isNotEmpty() -> "$onlineText · 已免打扰"
+                            isMuted -> "已免打扰"
+                            else -> onlineText
+                        }
+                        if (subtitle.isNotEmpty()) {
                             Text(
-                                text = onlineText,
+                                text = subtitle,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -70,6 +77,15 @@ fun ChatDetailScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(AppIcons.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onToggleMute) {
+                        Icon(
+                            imageVector = if (isMuted) AppIcons.NotificationsOff else AppIcons.NotificationsActive,
+                            contentDescription = if (isMuted) "取消免打扰" else "消息免打扰",
+                            tint = if (isMuted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             )

@@ -196,6 +196,41 @@ object AppIcons {
         }
     }
 
+    val NotificationsOff: ImageVector by lazy {
+        vector("NotificationsOff") {
+            moveTo(20f, 18.69f)
+            lineTo(7.84f, 6.14f)
+            lineTo(5.27f, 3.49f)
+            lineTo(4f, 4.76f)
+            lineToRelative(2.8f, 2.8f)
+            verticalLineToRelative(0.01f)
+            curveToRelative(-0.52f, 0.99f, -0.8f, 2.16f, -0.8f, 3.42f)
+            verticalLineToRelative(5f)
+            lineToRelative(-2f, 2f)
+            verticalLineToRelative(1f)
+            horizontalLineToRelative(13.73f)
+            lineToRelative(2f, 2f)
+            lineTo(21f, 19.72f)
+            lineToRelative(-1f, -1.03f)
+            close()
+            moveTo(12f, 22f)
+            curveToRelative(1.11f, 0f, 2f, -0.89f, 2f, -2f)
+            horizontalLineToRelative(-4f)
+            curveToRelative(0f, 1.11f, 0.89f, 2f, 2f, 2f)
+            close()
+            moveTo(18f, 14.68f)
+            verticalLineTo(11f)
+            curveToRelative(0f, -3.08f, -1.64f, -5.64f, -4.5f, -6.32f)
+            verticalLineTo(4f)
+            curveToRelative(0f, -0.83f, -0.67f, -1.5f, -1.5f, -1.5f)
+            reflectiveCurveToRelative(-1.5f, 0.67f, -1.5f, 1.5f)
+            verticalLineToRelative(0.68f)
+            curveToRelative(-0.15f, 0.03f, -0.29f, 0.08f, -0.42f, 0.12f)
+            lineToRelative(7.92f, 9.88f)
+            close()
+        }
+    }
+
     val Refresh: ImageVector by lazy {
         vector("Refresh") {
             moveTo(17.65f, 6.35f)

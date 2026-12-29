@@ -4,6 +4,7 @@ import com.zzh.youchat.data.model.AuthSessionDto
 import com.zzh.youchat.data.model.ChatMessageDto
 import com.zzh.youchat.data.model.ContactDto
 import com.zzh.youchat.data.model.ConversationDto
+import com.zzh.youchat.data.model.PushSettingsDto
 import com.zzh.youchat.platform.KeyValueStore
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -19,6 +20,7 @@ class LocalChatStore(private val kv: KeyValueStore) {
         const val DEFAULT_SERVER_URL = "https://youchat-im.cloud.run"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_SESSION = "auth_session"
+        private const val KEY_LAST_PUSH_TOKEN = "last_push_token"
         private const val PREFIX_USER = "user_cache_"
     }
 
@@ -79,6 +81,34 @@ class LocalChatStore(private val kv: KeyValueStore) {
 
     fun saveDraft(uid: String, conversationId: String, text: String) {
         kv.putString("${PREFIX_USER}${uid}_draft_${conversationId}", text.ifEmpty { null })
+    }
+
+    fun loadPushSettings(uid: String): PushSettingsDto? {
+        val raw = kv.getString("${PREFIX_USER}${uid}_push_settings") ?: return null
+        return runCatching { json.decodeFromString<PushSettingsDto>(raw) }.getOrNull()
+    }
+
+    fun savePushSettings(uid: String, settings: PushSettingsDto) {
+        kv.putString("${PREFIX_USER}${uid}_push_settings", json.encodeToString(settings))
+    }
+
+    fun getLastPushToken(): Pair<String, String>? {
+        val raw = kv.getString(KEY_LAST_PUSH_TOKEN) ?: return null
+        val sep = raw.indexOf(':')
+        if (sep <= 0 || sep >= raw.lastIndex) return null
+        return raw.substring(0, sep) to raw.substring(sep + 1)
+    }
+
+    fun saveLastPushToken(provider: String, token: String) {
+        val p = provider.trim()
+        val t = token.trim()
+        if (p.isNotEmpty() && t.isNotEmpty()) {
+            kv.putString(KEY_LAST_PUSH_TOKEN, "$p:$t")
+        }
+    }
+
+    fun clearLastPushToken() {
+        kv.putString(KEY_LAST_PUSH_TOKEN, null)
     }
 
     fun clearSession() {

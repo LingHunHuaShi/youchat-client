@@ -185,6 +185,46 @@ class YouChatApiClient(
         }
     }
 
+    suspend fun registerPushDevice(req: RegisterPushDeviceRequest): ApiResult<PushDeviceDto> = executeAuthorized { token ->
+        httpClient.post(apiUrl("/push/devices")) {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(req)
+        }
+    }
+
+    suspend fun unregisterPushDevice(provider: String, pushToken: String): ApiResult<String> = executeAuthorized { token ->
+        httpClient.post(apiUrl("/push/devices/unregister")) {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(UnregisterPushDeviceRequest(provider = provider, token = pushToken))
+        }
+    }
+
+    suspend fun getPushSettings(): ApiResult<PushSettingsDto> = executeAuthorized { token ->
+        httpClient.get(apiUrl("/push/settings")) { bearer(token) }
+    }
+
+    suspend fun updatePushSettings(req: UpdatePushSettingsRequest): ApiResult<PushSettingsDto> = executeAuthorized { token ->
+        httpClient.put(apiUrl("/push/settings")) {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(req)
+        }
+    }
+
+    suspend fun setConversationMuted(conversationId: String, muted: Boolean): ApiResult<PushSettingsDto> = executeAuthorized { token ->
+        httpClient.put(apiUrl("/push/conversations/$conversationId/mute")) {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(MuteConversationRequest(muted))
+        }
+    }
+
+    suspend fun sendTestPush(): ApiResult<PushTestResultDto> = executeAuthorized { token ->
+        httpClient.post(apiUrl("/push/test")) { bearer(token) }
+    }
+
     private suspend inline fun <reified T> executePublic(
         crossinline block: suspend () -> HttpResponse
     ): ApiResult<T> {

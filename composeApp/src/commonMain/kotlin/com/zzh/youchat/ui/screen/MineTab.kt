@@ -15,6 +15,7 @@ import com.zzh.youchat.ui.components.AvatarCircle
 fun MineTab(
     state: YouChatUiState,
     onEditProfile: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     onOpenSettings: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -62,6 +63,12 @@ fun MineTab(
             headlineContent = { Text("编辑资料与修改密码") },
             leadingContent = { Icon(AppIcons.Edit, contentDescription = null) },
             modifier = Modifier.clickable { onEditProfile() }
+        )
+        HorizontalDivider()
+        ListItem(
+            headlineContent = { Text("通知与推送设置") },
+            leadingContent = { Icon(AppIcons.NotificationsActive, contentDescription = null) },
+            modifier = Modifier.clickable { onOpenNotificationSettings() }
         )
         HorizontalDivider()
         ListItem(
