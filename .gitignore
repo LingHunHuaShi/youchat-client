@@ -32,3 +32,11 @@ google-services.json
 # Android Profiling
 *.hprof
 .DS_Store
+
+# iOS & CI artifacts
+dist/
+*.ipa
+*.xcarchive
+*.p12
+*.mobileprovision
+
