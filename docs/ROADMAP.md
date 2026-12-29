@@ -42,7 +42,7 @@
 - [x] 单聊会话管理：创建/打开私聊、会话列表（摘要/未读数/排序）、已读游标上报
 - [x] 可靠消息收发：单端口 WebSocket 握手鉴权 + 心跳 + 断线重连 + `afterSeq` 差量补拉 + `beforeSeq` 历史分页 + `clientMsgId` 幂等去重 + 服务端严格递增 `seq` + ACK + HTTP 降级发送
 - [x] 客户端本地缓存（会话/联系人/消息/草稿）、发送中/失败重试状态、Emoji 快捷输入、服务器地址配置
-- [ ] CI 编译提速：移除 `compose.materialIconsExtended`（替换 9 个扩展图标为轻量内联 `ImageVector`）并在 Actions 缓存 `~/.konan`
+- [x] CI 编译提速：移除 `compose.materialIconsExtended`（替换 16 个图标为轻量内联 `AppIcons`）并在 Actions 缓存 `~/.konan`
 - [ ] 后端仓库 `youchat-server` 改动整理并推送到 GitHub
 - [ ] Android APK / iOS IPA 真机端到端回归（注册 → 登录 → 加好友 → 实时聊天 → 离线补拉）
 

@@ -3,15 +3,13 @@ package com.zzh.youchat.ui.screen
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.zzh.youchat.state.YouChatUiState
+import com.zzh.youchat.ui.components.AppIcons
 import com.zzh.youchat.ui.components.AvatarCircle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -33,7 +31,7 @@ fun AddFriendScreen(
                 title = { Text("添加好友") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(AppIcons.ArrowBack, contentDescription = "返回")
                     }
                 }
             )
@@ -54,7 +52,7 @@ fun AddFriendScreen(
                     value = keyword,
                     onValueChange = { keyword = it },
                     label = { Text("输入 UID / 邮箱 / 昵称") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    leadingIcon = { Icon(AppIcons.Search, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )

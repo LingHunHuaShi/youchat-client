@@ -6,9 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zzh.youchat.state.YouChatUiState
+import com.zzh.youchat.ui.components.AppIcons
 import com.zzh.youchat.ui.components.AvatarCircle
 
 @Composable
@@ -46,7 +44,7 @@ fun ContactsTab(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Filled.NotificationsActive,
+                        AppIcons.NotificationsActive,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary
                     )
@@ -110,7 +108,7 @@ fun ContactsTab(
                     }
                     IconButton(onClick = { pendingDeleteUid = contact.contactId }) {
                         Icon(
-                            Icons.Filled.DeleteOutline,
+                            AppIcons.DeleteOutline,
                             contentDescription = "删除好友",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -2,15 +2,13 @@ package com.zzh.youchat.ui.screen
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.zzh.youchat.state.YouChatUiState
+import com.zzh.youchat.ui.components.AppIcons
 import com.zzh.youchat.ui.components.AvatarCircle
 
 @Composable
@@ -62,13 +60,13 @@ fun MineTab(
 
         ListItem(
             headlineContent = { Text("编辑资料与修改密码") },
-            leadingContent = { Icon(Icons.Filled.Edit, contentDescription = null) },
+            leadingContent = { Icon(AppIcons.Edit, contentDescription = null) },
             modifier = Modifier.clickable { onEditProfile() }
         )
         HorizontalDivider()
         ListItem(
             headlineContent = { Text("设置与服务器") },
-            leadingContent = { Icon(Icons.Filled.Settings, contentDescription = null) },
+            leadingContent = { Icon(AppIcons.Settings, contentDescription = null) },
             modifier = Modifier.clickable { onOpenSettings() }
         )
         HorizontalDivider()

@@ -8,11 +8,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.SentimentSatisfied
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import com.zzh.youchat.data.model.ChatMessageDto
 import com.zzh.youchat.data.model.MessageSendStatus
 import com.zzh.youchat.state.YouChatUiState
+import com.zzh.youchat.ui.components.AppIcons
 import com.zzh.youchat.ui.components.formatTimestamp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,7 +69,7 @@ fun ChatDetailScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(AppIcons.ArrowBack, contentDescription = "返回")
                     }
                 }
             )
@@ -146,7 +142,7 @@ fun ChatDetailScreen(
                     verticalAlignment = Alignment.Bottom
                 ) {
                     IconButton(onClick = { showEmoji = !showEmoji }) {
-                        Icon(Icons.Filled.SentimentSatisfied, contentDescription = "表情")
+                        Icon(AppIcons.SentimentSatisfied, contentDescription = "表情")
                     }
                     OutlinedTextField(
                         value = text,
@@ -168,7 +164,7 @@ fun ChatDetailScreen(
                         },
                         enabled = text.isNotBlank()
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送")
+                        Icon(AppIcons.Send, contentDescription = "发送")
                     }
                 }
             }
@@ -196,7 +192,7 @@ private fun MessageBubbleRow(
             }
             if (isMine && message.localStatus == MessageSendStatus.FAILED) {
                 Icon(
-                    imageVector = Icons.Filled.ErrorOutline,
+                    imageVector = AppIcons.ErrorOutline,
                     contentDescription = "发送失败，点击重试",
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(20.dp).clickable { onRetry() }

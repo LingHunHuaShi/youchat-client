@@ -2,12 +2,11 @@ package com.zzh.youchat.ui.screen
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import com.zzh.youchat.state.YouChatUiState
+import com.zzh.youchat.ui.components.AppIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,10 +33,10 @@ fun MainScreen(
                 actions = {
                     if (selectedTab != 2) {
                         IconButton(onClick = onRefreshAll) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "刷新")
+                            Icon(AppIcons.Refresh, contentDescription = "刷新")
                         }
                         IconButton(onClick = onNavigateAddFriend) {
-                            Icon(Icons.Filled.PersonAdd, contentDescription = "添加好友")
+                            Icon(AppIcons.PersonAdd, contentDescription = "添加好友")
                         }
                     }
                 }
@@ -46,7 +45,7 @@ fun MainScreen(
         floatingActionButton = {
             if (selectedTab == 0 || selectedTab == 1) {
                 FloatingActionButton(onClick = onNavigateAddFriend) {
-                    Icon(Icons.Filled.PersonAdd, contentDescription = "添加好友")
+                    Icon(AppIcons.PersonAdd, contentDescription = "添加好友")
                 }
             }
         },
@@ -65,7 +64,7 @@ fun MainScreen(
                                 }
                             }
                         ) {
-                            Icon(Icons.Filled.ChatBubbleOutline, contentDescription = "聊天")
+                            Icon(AppIcons.ChatBubbleOutline, contentDescription = "聊天")
                         }
                     },
                     label = { Text("聊天") }
@@ -81,7 +80,7 @@ fun MainScreen(
                                 }
                             }
                         ) {
-                            Icon(Icons.Filled.Contacts, contentDescription = "通讯录")
+                            Icon(AppIcons.Contacts, contentDescription = "通讯录")
                         }
                     },
                     label = { Text("通讯录") }
@@ -89,7 +88,7 @@ fun MainScreen(
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Filled.Person, contentDescription = "我的") },
+                    icon = { Icon(AppIcons.Person, contentDescription = "我的") },
                     label = { Text("我的") }
                 )
             }
