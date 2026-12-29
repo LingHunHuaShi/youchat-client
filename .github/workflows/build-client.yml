@@ -1,4 +1,4 @@
-name: Build Android APK & iOS IPA
+name: Build & Rolling Release (Android APK & iOS IPA)
 
 on:
   push:
@@ -6,10 +6,23 @@ on:
       - main
     tags:
       - 'v*'
+    paths-ignore:
+      - 'README*.md'
+      - 'docs/**'
   pull_request:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: "macOS runner label"
+        required: false
+        default: "macos-15"
+        type: choice
+        options:
+          - macos-15
+          - macos-26-intel
+          - macos-26
 
 permissions:
   contents: read
@@ -19,8 +32,41 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
+  prepare:
+    name: Prepare Build Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      build_time: ${{ steps.meta.outputs.build_time }}
+      is_tag: ${{ steps.meta.outputs.is_tag }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      version_prefix: ${{ steps.meta.outputs.version_prefix }}
+
+    steps:
+      - name: Compute build metadata
+        id: meta
+        run: |
+          BUILD_TIME="$(TZ=Asia/Shanghai date +"%Y%m%d-%H%M")"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            IS_TAG="true"
+            RELEASE_TAG="$GITHUB_REF_NAME"
+            VERSION_PREFIX="$GITHUB_REF_NAME"
+          else
+            IS_TAG="false"
+            RELEASE_TAG="latest"
+            VERSION_PREFIX="$BUILD_TIME"
+          fi
+          {
+            echo "build_time=${BUILD_TIME}"
+            echo "is_tag=${IS_TAG}"
+            echo "release_tag=${RELEASE_TAG}"
+            echo "version_prefix=${VERSION_PREFIX}"
+          } >> "$GITHUB_OUTPUT"
+          echo "BUILD_TIME=${BUILD_TIME} IS_TAG=${IS_TAG} RELEASE_TAG=${RELEASE_TAG} VERSION_PREFIX=${VERSION_PREFIX}"
+
   build-android:
     name: Build Android APK
+    needs:
+      - prepare
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -72,13 +118,16 @@ jobs:
         run: ./gradlew :composeApp:assembleDebug :composeApp:assembleRelease --stacktrace
 
       - name: Stage APK artifacts
+        env:
+          PREFIX: ${{ needs.prepare.outputs.version_prefix }}
+          SIGNED: ${{ steps.android_signing.outputs.signed }}
         run: |
           mkdir -p dist
-          cp composeApp/build/outputs/apk/debug/composeApp-debug.apk dist/YouChat-android-debug.apk
-          if [ "${{ steps.android_signing.outputs.signed }}" = "true" ]; then
-            cp composeApp/build/outputs/apk/release/composeApp-release.apk dist/YouChat-android-release.apk
+          cp composeApp/build/outputs/apk/debug/composeApp-debug.apk "dist/YouChat-${PREFIX}-android-debug.apk"
+          if [ "$SIGNED" = "true" ]; then
+            cp composeApp/build/outputs/apk/release/composeApp-release.apk "dist/YouChat-${PREFIX}-android-release.apk"
           else
-            cp composeApp/build/outputs/apk/release/composeApp-release-unsigned.apk dist/YouChat-android-release-unsigned.apk
+            cp composeApp/build/outputs/apk/release/composeApp-release-unsigned.apk "dist/YouChat-${PREFIX}-android-release-unsigned.apk"
           fi
           ls -lh dist/*.apk
 
@@ -86,17 +135,19 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
 
-      - name: Upload Android APK artifact
+      - name: Upload Android APK artifact (30-day backup)
         uses: actions/upload-artifact@v4
         with:
           name: youchat-android-apk
           path: dist/*.apk
-          retention-days: 14
+          retention-days: 30
           if-no-files-found: error
 
   build-ios:
     name: Build iOS IPA
-    runs-on: macos-15
+    needs:
+      - prepare
+    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
     timeout-minutes: 45
 
     steps:
@@ -141,7 +192,10 @@ jobs:
 
       - name: Build unsigned iOS app and package IPA
         if: steps.signing.outputs.signed != 'true'
+        env:
+          PREFIX: ${{ needs.prepare.outputs.version_prefix }}
         run: |
+          set -o pipefail
           xcodebuild \
             -project iosApp/iosApp.xcodeproj \
             -scheme iosApp \
@@ -151,9 +205,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
             DEVELOPMENT_TEAM="" \
             CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/ios-build" \
-            build
+            build 2>&1 | tee xcodebuild.log
 
           test -d "$RUNNER_TEMP/ios-build/YouChat.app"
           test -f "$RUNNER_TEMP/ios-build/YouChat.app/YouChat"
@@ -161,8 +216,17 @@ jobs:
           rm -rf "$RUNNER_TEMP/ipa-stage"
           mkdir -p "$RUNNER_TEMP/ipa-stage/Payload" dist
           cp -R "$RUNNER_TEMP/ios-build/YouChat.app" "$RUNNER_TEMP/ipa-stage/Payload/"
-          (cd "$RUNNER_TEMP/ipa-stage" && zip -qry "$GITHUB_WORKSPACE/dist/YouChat-ios-unsigned.ipa" Payload)
-          ls -lh dist/YouChat-ios-unsigned.ipa
+          (cd "$RUNNER_TEMP/ipa-stage" && zip -r -9 -q "$GITHUB_WORKSPACE/dist/YouChat-${PREFIX}-ios-unsigned.ipa" Payload)
+          ls -lh "dist/YouChat-${PREFIX}-ios-unsigned.ipa"
+
+      - name: Emit compiler errors as annotations on failure
+        if: failure() && steps.signing.outputs.signed != 'true'
+        run: |
+          if [ -f xcodebuild.log ]; then
+            grep -E ": error: " xcodebuild.log | head -n 30 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
 
       - name: Configure iOS signing keychain and profile
         if: steps.signing.outputs.signed == 'true'
@@ -201,6 +265,7 @@ jobs:
       - name: Archive and export signed iOS IPA
         if: steps.signing.outputs.signed == 'true'
         env:
+          PREFIX: ${{ needs.prepare.outputs.version_prefix }}
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_EXPORT_METHOD: ${{ secrets.IOS_EXPORT_METHOD }}
           PROFILE_NAME: ${{ steps.ios_keychain.outputs.profile_name }}
@@ -250,8 +315,8 @@ jobs:
           mkdir -p dist
           IPA_FILE="$(find "$EXPORT_PATH" -maxdepth 1 -name '*.ipa' | head -n 1)"
           test -n "$IPA_FILE"
-          cp "$IPA_FILE" dist/YouChat-ios-signed.ipa
-          ls -lh dist/YouChat-ios-signed.ipa
+          cp "$IPA_FILE" "dist/YouChat-${PREFIX}-ios-signed.ipa"
+          ls -lh "dist/YouChat-${PREFIX}-ios-signed.ipa"
 
       - name: Clean up iOS signing materials
         if: always() && steps.signing.outputs.signed == 'true'
@@ -264,18 +329,19 @@ jobs:
             rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
           fi
 
-      - name: Upload iOS IPA artifact
+      - name: Upload iOS IPA artifact (30-day backup)
         uses: actions/upload-artifact@v4
         with:
           name: youchat-ios-ipa
           path: dist/*.ipa
-          retention-days: 14
+          retention-days: 30
           if-no-files-found: error
 
-  release:
+  publish-release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || github.event_name == 'workflow_dispatch'
     needs:
+      - prepare
       - build-android
       - build-ios
     runs-on: ubuntu-latest
@@ -283,17 +349,105 @@ jobs:
       contents: write
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-artifacts
           merge-multiple: true
 
-      - name: Create GitHub Release
+      - name: Publish rolling latest or versioned GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_TIME: ${{ needs.prepare.outputs.build_time }}
+          IS_TAG: ${{ needs.prepare.outputs.is_tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
         run: |
-          ls -lh release-artifacts
-          gh release create "$GITHUB_REF_NAME" release-artifacts/* \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes
+          shopt -s nullglob
+          FILES=(release-artifacts/*.apk release-artifacts/*.ipa)
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No APK or IPA files found in release-artifacts/" >&2
+            exit 1
+          fi
+          ls -lh "${FILES[@]}"
+
+          SHORT_SHA="${GITHUB_SHA::7}"
+          COMMIT_MSG="$(git log -1 --pretty=%s)"
+
+          {
+            echo "### Direct Download (No Unzip Required)"
+            echo ""
+            echo "| File | Size | SHA-256 |"
+            echo "| --- | --- | --- |"
+            for f in "${FILES[@]}"; do
+              NAME="$(basename "$f")"
+              SIZE="$(ls -lh "$f" | awk '{print $5}')"
+              SHA256="$(sha256sum "$f" | awk '{print $1}')"
+              DIRECT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${NAME}"
+              echo "| [\`${NAME}\`](${DIRECT_URL}) | ${SIZE} | \`${SHA256}\` |"
+            done
+            echo ""
+            echo "- **Build Time (UTC+8)**: \`${BUILD_TIME}\`"
+            echo "- **Commit**: \`${SHORT_SHA}\` — ${COMMIT_MSG}"
+            echo ""
+            echo "**Install Notes**"
+            echo "- **Android**: Install \`*-android-debug.apk\` (or signed \`*-android-release.apk\`) directly on device."
+            echo "- **iOS**: Unsigned \`*-ios-unsigned.ipa\` can be installed with **Sideloadly**, **AltStore**, or **SideStore** (free Apple ID supported)."
+          } > release_notes.md
+
+          if [ "$IS_TAG" != "true" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -f latest "$GITHUB_SHA"
+            git push -f origin refs/tags/latest
+
+            FORMAL_COUNT="$(gh release list --json tagName --jq '[.[] | select(.tagName != "latest")] | length' 2>/dev/null || echo "0")"
+            if [ "$FORMAL_COUNT" = "0" ]; then
+              LATEST_FLAG="--latest"
+            else
+              LATEST_FLAG="--latest=false"
+            fi
+
+            if gh release view latest >/dev/null 2>&1; then
+              gh release upload latest "${FILES[@]}" --clobber
+              KEEP_NAMES="$(for f in "${FILES[@]}"; do basename "$f"; done)"
+              OLD_ASSETS="$(gh release view latest --json assets --jq '.assets[].name')"
+              while IFS= read -r asset; do
+                if [ -n "$asset" ] && [[ "$asset" == *.apk || "$asset" == *.ipa ]]; then
+                  if ! printf '%s\n' "$KEEP_NAMES" | grep -Fxq "$asset"; then
+                    gh release delete-asset latest "$asset" --yes
+                  fi
+                fi
+              done <<< "$OLD_ASSETS"
+              gh release edit latest \
+                --title "YouChat Rolling Build (${BUILD_TIME})" \
+                --notes-file release_notes.md \
+                "$LATEST_FLAG"
+            else
+              gh release create latest "${FILES[@]}" \
+                --title "YouChat Rolling Build (${BUILD_TIME})" \
+                --notes-file release_notes.md \
+                "$LATEST_FLAG"
+            fi
+          else
+            if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+              gh release upload "$RELEASE_TAG" "${FILES[@]}" --clobber
+              gh release edit "$RELEASE_TAG" \
+                --title "YouChat ${RELEASE_TAG}" \
+                --notes-file release_notes.md \
+                --latest
+            else
+              gh release create "$RELEASE_TAG" "${FILES[@]}" \
+                --title "YouChat ${RELEASE_TAG}" \
+                --notes-file release_notes.md \
+                --latest
+            fi
+          fi
+
+          {
+            echo "## Published Release: \`${RELEASE_TAG}\`"
+            echo ""
+            cat release_notes.md
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -28,20 +28,22 @@ Open the repository root in Android Studio to run on an emulator or device.
 
 Open `iosApp/iosApp.xcodeproj` in Xcode and run on an iOS Simulator or device. Xcode runs `:composeApp:embedAndSignAppleFrameworkForXcode` automatically during the build.
 
-## GitHub Actions CI (APK & IPA)
+## GitHub Actions CI & Rolling Release (APK & IPA)
 
-The workflow [`.github/workflows/build-client.yml`](.github/workflows/build-client.yml) runs on pushes to `main`, tags matching `v*`, pull requests to `main`, and manual `workflow_dispatch` triggers.
+The workflow [`.github/workflows/build-client.yml`](.github/workflows/build-client.yml) runs on pushes to `main` (ignoring `README*.md` and `docs/**`), tags matching `v*`, pull requests to `main`, and manual `workflow_dispatch` triggers.
 
-### Artifacts
+### Rolling `latest` Release (Auto-Overwrite)
 
-- `youchat-android-apk` (`ubuntu-latest`):
-  - `YouChat-android-debug.apk` (installable directly on Android devices)
-  - `YouChat-android-release-unsigned.apk` (or signed `YouChat-android-release.apk` when signing secrets are configured)
-- `youchat-ios-ipa` (`macos-15`):
-  - `YouChat-ios-unsigned.ipa` (default zero-secret build; sideload/re-sign with AltStore, Sideloadly, or Xcode)
-  - `YouChat-ios-signed.ipa` (when Apple signing secrets are configured)
+Every `main` push (or manual dispatch) builds both Android APK and iOS IPA, force-updates the `latest` tag, uploads the new files directly (no zip wrapper) to the rolling [`latest` GitHub Release](../../releases/tag/latest), removes superseded `.apk`/`.ipa` assets, and updates release notes with direct download links and SHA-256 checksums.
 
-Pushing a `v*` tag automatically creates a GitHub Release attaching both APK and IPA artifacts.
+- **Android APKs** (`ubuntu-latest`, also saved as 30-day backup artifact `youchat-android-apk`):
+  - `YouChat-<prefix>-android-debug.apk` (installable directly on Android devices)
+  - `YouChat-<prefix>-android-release-unsigned.apk` (or signed `*-android-release.apk` when signing secrets are configured)
+- **iOS IPA** (`macos-15` default, selectable via `workflow_dispatch`, also saved as 30-day backup artifact `youchat-ios-ipa`):
+  - `YouChat-<prefix>-ios-unsigned.ipa` (default zero-secret build; install with Sideloadly, AltStore, or SideStore)
+  - `YouChat-<prefix>-ios-signed.ipa` (when Apple signing secrets are configured)
+
+Pushing a `v*` tag creates/updates a versioned GitHub Release prefixed with the tag name (and marks it as Latest so the rolling `latest` Release won't supersede formal releases).
 
 ### Optional Signing Secrets
 
