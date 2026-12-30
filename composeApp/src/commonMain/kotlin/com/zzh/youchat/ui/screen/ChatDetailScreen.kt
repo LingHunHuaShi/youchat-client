@@ -551,7 +551,7 @@ fun ChatDetailScreen(
                     val nextHasTimeDivider = next != null &&
                         next.createdAt > 0L && msg.createdAt > 0L && (next.createdAt - msg.createdAt) > 300_000L
 
-                    val isFirstInCluster = isSystem || showTimeDivider || prev == null || prevIsSystem ||
+                    val isFirstInCluster = isSystem || showTimeDivider || prevIsSystem ||
                         prev.senderUid != msg.senderUid ||
                         (msg.createdAt - prev.createdAt) > 120_000L
                     val isLastInCluster = isSystem || nextHasTimeDivider || next == null || nextIsSystem ||

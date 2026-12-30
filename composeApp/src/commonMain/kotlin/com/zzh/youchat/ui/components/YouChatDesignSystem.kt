@@ -306,8 +306,8 @@ fun YouChatBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
                 .navigationBarsPadding()
+                .height(62.dp)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -322,7 +322,7 @@ fun YouChatBottomBar(
             )
             BottomTabItem(
                 label = "通讯录",
-                icon = AppIcons.Contacts,
+                icon = AppIcons.ContactsOutline,
                 selectedIcon = AppIcons.ContactsFilled,
                 selected = selectedTab == 1,
                 badgeCount = totalContactsBadge,
@@ -376,7 +376,7 @@ private fun BottomTabItem(
                 imageVector = if (selected) selectedIcon else icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(23.dp)
+                modifier = Modifier.size(24.dp)
             )
             if (badgeCount > 0) {
                 Box(
@@ -400,11 +400,13 @@ private fun BottomTabItem(
                 }
             }
         }
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = label,
             fontSize = 11.sp,
-            lineHeight = 13.sp,
+            lineHeight = 14.sp,
+            maxLines = 1,
+            softWrap = false,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = tint
         )

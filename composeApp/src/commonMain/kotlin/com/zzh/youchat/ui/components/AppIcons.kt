@@ -1401,6 +1401,48 @@ object AppIcons {
         }
     }
 
+    val ContactsOutline: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "ContactsOutline",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            val stroke = SolidColor(Color.Black)
+            val sw = 1.9f
+            // Front person head
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = sw,
+                strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round
+            ) {
+                moveTo(9.2f, 4.8f)
+                curveToRelative(1.9f, 0f, 3.4f, 1.5f, 3.4f, 3.4f)
+                reflectiveCurveToRelative(-1.5f, 3.4f, -3.4f, 3.4f)
+                reflectiveCurveToRelative(-3.4f, -1.5f, -3.4f, -3.4f)
+                reflectiveCurveToRelative(1.5f, -3.4f, 3.4f, -3.4f)
+                close()
+                // Front person shoulders
+                moveTo(3f, 19.2f)
+                curveToRelative(0f, -3.1f, 2.8f, -5.2f, 6.2f, -5.2f)
+                reflectiveCurveToRelative(6.2f, 2.1f, 6.2f, 5.2f)
+                // Back person head
+                moveTo(16.6f, 6.2f)
+                curveToRelative(1.5f, 0f, 2.7f, 1.2f, 2.7f, 2.7f)
+                reflectiveCurveToRelative(-1.2f, 2.7f, -2.7f, 2.7f)
+                reflectiveCurveToRelative(-2.7f, -1.2f, -2.7f, -2.7f)
+                reflectiveCurveToRelative(1.2f, -2.7f, 2.7f, -2.7f)
+                close()
+                // Back person shoulder
+                moveTo(16.6f, 14.3f)
+                curveToRelative(2.5f, 0.2f, 4.4f, 1.9f, 4.4f, 4.3f)
+            }
+        }.build()
+    }
+
     private fun vector(
         name: String,
         autoMirror: Boolean = false,
